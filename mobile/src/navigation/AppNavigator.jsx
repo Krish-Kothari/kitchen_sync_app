@@ -7,31 +7,23 @@ import { COLORS } from '../theme/colors';
 import LoginScreen from '../screens/LoginScreen';
 import RegisterScreen from '../screens/RegisterScreen';
 import OnboardingLocationScreen from '../screens/OnboardingLocationScreen';
+import PoolMapScreen from '../screens/PoolMapScreen';
 import CatalogScreen from '../screens/CatalogScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
-function createPlaceholderScreen(title, subtitle) {
-  return function PlaceholderTab() {
-    return (
-      <View style={styles.placeholder}>
-        <Text style={styles.placeholderTitle}>{title}</Text>
-        <Text style={styles.placeholderSub}>{subtitle}</Text>
-      </View>
-    );
-  };
+function OrdersPlaceholder() {
+  return (
+    <View style={styles.placeholder}>
+      <Text style={styles.placeholderTitle}>My Sub-Orders</Text>
+      <Text style={styles.placeholderSub}>
+        Active pool commitments and locked rates arrive in Day 6.
+      </Text>
+    </View>
+  );
 }
-
-const PoolMapPlaceholder = createPlaceholderScreen(
-  'Nearby 3 km Pools',
-  'Live map with radius circles and cluster pins arrives in Day 5.'
-);
-const OrdersPlaceholder = createPlaceholderScreen(
-  'My Sub-Orders',
-  'Active pool commitments and locked rates arrive in Day 6.'
-);
 
 function MainTabs() {
   return (
@@ -46,8 +38,8 @@ function MainTabs() {
     >
       <Tab.Screen
         name="PoolMap"
-        component={PoolMapPlaceholder}
-        options={{ title: '3 km Map', tabBarLabel: 'Map' }}
+        component={PoolMapScreen}
+        options={{ title: '3 km Pool Map', tabBarLabel: 'Map' }}
       />
       <Tab.Screen
         name="Catalog"

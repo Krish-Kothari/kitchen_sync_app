@@ -1,0 +1,234 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  SafeAreaView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import MapView, { Marker } from 'react-native-maps';
+import * as Location from 'expo-location';
+import { useAuth } from '../context/AuthContext';
+import { poolApi } from '../services/api';
+import { ErrorBanner, StatusBadge } from '../components/UIKit';
+import { COLORS, RADIUS } from '../theme/colors';
+
+const DEFAULT_COORDS = { latitude: 18.5074, longitude: 73.8077 };
+const RADIUS_OPTIONS = [3000, 5000];
+
+export default function PoolMapScreen() {
+  const { kitchen } = useAuth();
+  const mapRef = useRef(null);
+
+  const initialCenter = {
+    latitude: Number(kitchen?.latitude) || DEFAULT_COORDS.latitude,
+    longitude: Number(kitchen?.longitude) || DEFAULT_COORDS.longitude,
+  };
+
+  const [kitchenCoords, setKitchenCoords] = useState(initialCenter);
+  const [radiusMeters, setRadiusMeters] = useState(3000);
+  const [pools, setPools] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [locating, setLocating] = useState(false);
+  const [error, setError] = useState('');
+
+  const fetchPools = useCallback(
+    async (lat, lng, radius = radiusMeters) => {
+      setError('');
+      try {
+        const data = await poolApi.getNearby({
+          latitude: lat,
+          longitude: lng,
+          radiusMeters: radius,
+        });
+        setPools(data.pools || []);
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [radiusMeters]
+  );
+
+  useEffect(() => {
+    fetchPools(kitchenCoords.latitude, kitchenCoords.longitude, radiusMeters);
+  }, [fetchPools, kitchenCoords.latitude, kitchenCoords.longitude, radiusMeters]);
+
+  async function handleRecenterGPS() {
+    setLocating(true);
+    setError('');
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      let target = {
+        latitude: Number(kitchen?.latitude) || DEFAULT_COORDS.latitude,
+        longitude: Number(kitchen?.longitude) || DEFAULT_COORDS.longitude,
+      };
+
+      if (status === 'granted') {
+        const pos = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+        target = {
+          latitude: Number(pos.coords.latitude.toFixed(6)),
+          longitude: Number(pos.coords.longitude.toFixed(6)),
+        };
+      }
+
+      setKitchenCoords(target);
+      mapRef.current?.animateToRegion(
+        {
+          ...target,
+          latitudeDelta: radiusMeters > 3000 ? 0.11 : 0.075,
+          longitudeDelta: radiusMeters > 3000 ? 0.11 : 0.075,
+        },
+        450
+      );
+    } catch (err) {
+      setError(`GPS refresh failed: ${err.message}`);
+    } finally {
+      setLocating(false);
+    }
+  }
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <MapView
+        ref={mapRef}
+        style={styles.map}
+        initialRegion={{
+          ...initialCenter,
+          latitudeDelta: 0.075,
+          longitudeDelta: 0.075,
+        }}
+        showsUserLocation
+        showsMyLocationButton={false}
+      >
+        <Marker
+          coordinate={kitchenCoords}
+          title={kitchen?.name || 'Your Kitchen'}
+          description={`${kitchen?.locality || 'Verified Hub'} • Active Kitchen Pin`}
+          pinColor={COLORS.primaryDark}
+        />
+      </MapView>
+
+      <View style={styles.topHud}>
+        <View style={styles.hudRow}>
+          <StatusBadge
+            label={`${pools.length} open pools within ${radiusMeters / 1000} km`}
+            variant="success"
+          />
+
+          <View style={styles.radiusToggle}>
+            {RADIUS_OPTIONS.map((r) => {
+              const active = radiusMeters === r;
+              return (
+                <TouchableOpacity
+                  key={r}
+                  onPress={() => setRadiusMeters(r)}
+                  style={[styles.radiusChip, active && styles.radiusChipActive]}
+                >
+                  <Text style={[styles.radiusText, active && styles.radiusTextActive]}>
+                    {r / 1000} km
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+
+        <ErrorBanner message={error} />
+      </View>
+
+      <TouchableOpacity
+        onPress={handleRecenterGPS}
+        disabled={locating}
+        style={styles.recenterBtn}
+      >
+        {locating ? (
+          <ActivityIndicator size="small" color={COLORS.primary} />
+        ) : (
+          <Text style={styles.recenterText}>Re-center GPS</Text>
+        )}
+      </TouchableOpacity>
+
+      {loading ? (
+        <View style={styles.loadingPill}>
+          <ActivityIndicator size="small" color={COLORS.primary} />
+          <Text style={styles.loadingText}>Scanning local mandi pools...</Text>
+        </View>
+      ) : null}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: COLORS.bg },
+  map: { flex: 1 },
+  topHud: {
+    position: 'absolute',
+    top: 12,
+    left: 14,
+    right: 14,
+  },
+  hudRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.95)',
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: 8,
+  },
+  radiusToggle: { flexDirection: 'row', gap: 6 },
+  radiusChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.full,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  radiusChipActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  radiusText: { fontSize: 12, fontWeight: '700', color: COLORS.textSecondary },
+  radiusTextActive: { color: '#FFFFFF' },
+  recenterBtn: {
+    position: 'absolute',
+    right: 16,
+    bottom: 24,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.full,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    elevation: 4,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  recenterText: { fontSize: 13, fontWeight: '700', color: COLORS.textPrimary },
+  loadingPill: {
+    position: 'absolute',
+    bottom: 24,
+    left: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.full,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  loadingText: { fontSize: 12, fontWeight: '600', color: COLORS.textSecondary },
+});
