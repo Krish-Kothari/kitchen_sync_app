@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import CountdownTimer from './CountdownTimer';
 import SavingsCalculator from './SavingsCalculator';
 import { PrimaryButton, SecondaryButton, StatusBadge } from './UIKit';
 import { COLORS, RADIUS } from '../theme/colors';
@@ -17,14 +18,17 @@ export default function PoolDetailSheet({
   visible,
   onClose,
   onJoinPool,
+  onCutoffExpired,
   joining = false,
 }) {
   const [quantity, setQuantity] = useState('10');
+  const [expired, setExpired] = useState(false);
 
   useEffect(() => {
     if (pool) {
       const remaining = Math.max(1, Number(pool.maxCapacity) - Number(pool.currentWeight));
       setQuantity(String(Math.min(10, remaining)));
+      setExpired(new Date(pool.cutoffAt).getTime() <= Date.now());
     }
   }, [pool]);
 
@@ -36,6 +40,10 @@ export default function PoolDetailSheet({
   const distanceKm = (Number(pool.distanceMeters || 0) / 1000).toFixed(2);
 
   function handleJoinSubmit() {
+    if (expired) {
+      Alert.alert('Pool Closed', 'This cutoff window has ended. Refresh the map for active pools.');
+      return;
+    }
     const qty = Number(quantity);
     if (!Number.isFinite(qty) || qty <= 0) {
       Alert.alert('Invalid Quantity', 'Enter a positive order weight.');
@@ -91,6 +99,18 @@ export default function PoolDetailSheet({
               />
             </View>
 
+            <View style={styles.timerRow}>
+              <CountdownTimer
+                cutoffAt={pool.cutoffAt}
+                onExpire={() => {
+                  setExpired(true);
+                  if (typeof onCutoffExpired === 'function') {
+                    onCutoffExpired(pool.id);
+                  }
+                }}
+              />
+            </View>
+
             <View style={styles.statsBar}>
               <View style={styles.statBox}>
                 <Text style={styles.statLabel}>Pooled Weight</Text>
@@ -135,10 +155,10 @@ export default function PoolDetailSheet({
             <View style={styles.actionsRow}>
               <SecondaryButton title="Close" onPress={onClose} style={styles.closeBtn} />
               <PrimaryButton
-                title={`Join Pool (+${Number(quantity) || 0} ${unit})`}
+                title={expired ? 'Pool Closed' : `Join Pool (+${Number(quantity) || 0} ${unit})`}
                 onPress={handleJoinSubmit}
                 loading={joining}
-                disabled={remainingCap <= 0}
+                disabled={remainingCap <= 0 || expired}
                 style={styles.joinBtn}
               />
             </View>
@@ -163,7 +183,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 10,
     paddingBottom: 28,
-    maxHeight: '84%',
+    maxHeight: '86%',
   },
   handle: {
     alignSelf: 'center',
@@ -177,12 +197,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: 14,
+    marginBottom: 10,
   },
   headerText: { flex: 1, marginRight: 10 },
   hubMeta: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
   title: { fontSize: 20, fontWeight: '800', color: COLORS.textPrimary, marginTop: 3 },
   wholesaler: { fontSize: 12, color: COLORS.textSecondary, marginTop: 3 },
+  timerRow: { marginBottom: 12 },
   statsBar: {
     flexDirection: 'row',
     backgroundColor: COLORS.bg,
