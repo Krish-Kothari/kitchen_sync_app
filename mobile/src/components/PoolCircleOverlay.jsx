@@ -1,5 +1,5 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { memo, useEffect, useState } from 'react';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { Circle, Marker } from 'react-native-maps';
 import { COLORS, RADIUS } from '../theme/colors';
 
@@ -25,7 +25,25 @@ function getPoolTheme(pool, isSelected) {
   };
 }
 
-export default function PoolCircleOverlay({ pool, isSelected = false, onSelect }) {
+function PoolCircleOverlay({ pool, isSelected = false, onSelect }) {
+  const unitPrice = pool.pricing?.unitPrice ?? pool.currentUnitPrice;
+  const fillPercent = pool.fillPercent ?? 0;
+  const participants = pool.participantsCount || 1;
+  const radiusMeters = Number(pool.radiusMeters) || 3000;
+
+  // Android Google Maps repaints custom markers every frame if tracksViewChanges stays true.
+  // Enable briefly on mount or data change, then freeze to a static bitmap to eliminate flicker.
+  const [tracksViewChanges, setTracksViewChanges] = useState(true);
+
+  useEffect(() => {
+    setTracksViewChanges(true);
+    const freezeDelay = Platform.OS === 'android' ? 280 : 120;
+    const timer = setTimeout(() => {
+      setTracksViewChanges(false);
+    }, freezeDelay);
+    return () => clearTimeout(timer);
+  }, [fillPercent, unitPrice, participants, pool.status, isSelected]);
+
   const center = {
     latitude: Number(pool.centerLatitude),
     longitude: Number(pool.centerLongitude),
@@ -33,25 +51,29 @@ export default function PoolCircleOverlay({ pool, isSelected = false, onSelect }
 
   const theme = getPoolTheme(pool, isSelected);
   const shortName = (pool.commodity?.name || 'Pool').split(' ').slice(0, 2).join(' ');
-  const unitPrice = pool.pricing?.unitPrice ?? pool.currentUnitPrice;
   const unit = pool.commodity?.unit || 'kg';
 
   return (
     <>
       <Circle
+        key={`${pool.id}_${radiusMeters}_${isSelected ? 'sel' : 'idle'}`}
         center={center}
-        radius={Number(pool.radiusMeters) || 3000}
+        radius={radiusMeters}
         strokeWidth={isSelected ? 2.5 : 1.5}
         strokeColor={theme.stroke}
         fillColor={theme.fill}
       />
 
       <Marker
+        identifier={pool.id}
         coordinate={center}
+        anchor={{ x: 0.5, y: 0.5 }}
+        tracksViewChanges={tracksViewChanges}
         onPress={() => onSelect && onSelect(pool)}
         zIndex={isSelected ? 20 : 10}
       >
         <View
+          collapsable={false}
           style={[
             styles.pinContainer,
             { borderColor: theme.badgeBg },
@@ -60,15 +82,15 @@ export default function PoolCircleOverlay({ pool, isSelected = false, onSelect }
         >
           <View style={[styles.pinHeader, { backgroundColor: theme.badgeBg }]}>
             <Text style={styles.pinFillText} numberOfLines={1}>
-              {pool.fillPercent ?? 0}% MOQ
+              {fillPercent}% MOQ
             </Text>
           </View>
           <View style={styles.pinBody}>
             <Text style={styles.pinTitle} numberOfLines={1}>
               {shortName}
             </Text>
-            <Text style={styles.pinPrice}>
-              ₹{unitPrice}/{unit} • {pool.participantsCount || 1}k
+            <Text style={styles.pinPrice} numberOfLines={1}>
+              ₹{unitPrice}/{unit} • {participants}k
             </Text>
           </View>
         </View>
@@ -77,14 +99,29 @@ export default function PoolCircleOverlay({ pool, isSelected = false, onSelect }
   );
 }
 
+function arePoolPropsEqual(prev, next) {
+  return (
+    prev.isSelected === next.isSelected &&
+    prev.pool.id === next.pool.id &&
+    prev.pool.status === next.pool.status &&
+    prev.pool.fillPercent === next.pool.fillPercent &&
+    prev.pool.radiusMeters === next.pool.radiusMeters &&
+    prev.pool.participantsCount === next.pool.participantsCount &&
+    prev.pool.currentUnitPrice === next.pool.currentUnitPrice &&
+    prev.pool.pricing?.unitPrice === next.pool.pricing?.unitPrice
+  );
+}
+
+export default memo(PoolCircleOverlay, arePoolPropsEqual);
+
 const styles = StyleSheet.create({
   pinContainer: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
     borderWidth: 1.5,
     overflow: 'hidden',
-    minWidth: 108,
-    maxWidth: 144,
+    minWidth: 110,
+    maxWidth: 146,
     elevation: 4,
     shadowColor: '#0F172A',
     shadowOpacity: 0.16,
@@ -93,7 +130,6 @@ const styles = StyleSheet.create({
   },
   pinSelected: {
     borderWidth: 2.5,
-    transform: [{ scale: 1.05 }],
   },
   pinHeader: {
     paddingHorizontal: 8,
