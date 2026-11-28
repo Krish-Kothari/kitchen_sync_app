@@ -12,6 +12,7 @@ import * as Location from 'expo-location';
 import { useAuth } from '../context/AuthContext';
 import { poolApi } from '../services/api';
 import PoolCircleOverlay from '../components/PoolCircleOverlay';
+import PoolDetailSheet from '../components/PoolDetailSheet';
 import { ErrorBanner, StatusBadge } from '../components/UIKit';
 import { COLORS, RADIUS } from '../theme/colors';
 
@@ -119,7 +120,6 @@ export default function PoolMapScreen() {
         }}
         showsUserLocation
         showsMyLocationButton={false}
-        onPress={() => setSelectedPool(null)}
       >
         <Marker
           coordinate={kitchenCoords}
@@ -184,6 +184,12 @@ export default function PoolMapScreen() {
           <Text style={styles.loadingText}>Scanning local mandi pools...</Text>
         </View>
       ) : null}
+
+      <PoolDetailSheet
+        pool={selectedPool}
+        visible={Boolean(selectedPool)}
+        onClose={() => setSelectedPool(null)}
+      />
     </SafeAreaView>
   );
 }
