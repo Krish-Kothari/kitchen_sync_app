@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { catalogApi, poolApi } from '../services/api';
+import SavingsCalculator from '../components/SavingsCalculator';
 import {
   ErrorBanner,
   PrimaryButton,
@@ -256,14 +257,10 @@ export default function CatalogScreen({ navigation }) {
             <Text style={styles.modalTitle}>Start 3 km Wholesale Pool</Text>
             <Text style={styles.modalSub}>{selectedItem?.name}</Text>
 
-            <Text style={styles.inputLabel}>
-              Your Initial Order ({selectedItem?.unit})
-            </Text>
-            <TextInput
-              keyboardType="numeric"
-              value={seedWeight}
-              onChangeText={setSeedWeight}
-              style={styles.modalInput}
+            <SavingsCalculator
+              commodity={selectedItem}
+              quantity={seedWeight}
+              onChangeQuantity={setSeedWeight}
             />
 
             <Text style={styles.inputLabel}>Cutoff Window</Text>
@@ -393,17 +390,6 @@ const styles = StyleSheet.create({
   modalTitle: { fontSize: 20, fontWeight: '800', color: COLORS.textPrimary },
   modalSub: { fontSize: 14, color: COLORS.textSecondary, marginTop: 4, marginBottom: 14 },
   inputLabel: { fontSize: 13, fontWeight: '700', color: COLORS.textPrimary, marginBottom: 6 },
-  modalInput: {
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    fontSize: 16,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-    marginBottom: 14,
-  },
   cutoffRow: { flexDirection: 'row', gap: 10, marginBottom: 18 },
   cutoffPill: {
     flex: 1,
