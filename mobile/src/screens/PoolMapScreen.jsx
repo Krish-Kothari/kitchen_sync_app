@@ -11,6 +11,7 @@ import MapView, { Marker } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { useAuth } from '../context/AuthContext';
 import { poolApi } from '../services/api';
+import PoolCircleOverlay from '../components/PoolCircleOverlay';
 import { ErrorBanner, StatusBadge } from '../components/UIKit';
 import { COLORS, RADIUS } from '../theme/colors';
 
@@ -29,6 +30,7 @@ export default function PoolMapScreen() {
   const [kitchenCoords, setKitchenCoords] = useState(initialCenter);
   const [radiusMeters, setRadiusMeters] = useState(3000);
   const [pools, setPools] = useState([]);
+  const [selectedPool, setSelectedPool] = useState(null);
   const [loading, setLoading] = useState(true);
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState('');
@@ -55,6 +57,19 @@ export default function PoolMapScreen() {
   useEffect(() => {
     fetchPools(kitchenCoords.latitude, kitchenCoords.longitude, radiusMeters);
   }, [fetchPools, kitchenCoords.latitude, kitchenCoords.longitude, radiusMeters]);
+
+  function handleSelectPool(pool) {
+    setSelectedPool(pool);
+    mapRef.current?.animateToRegion(
+      {
+        latitude: Number(pool.centerLatitude),
+        longitude: Number(pool.centerLongitude),
+        latitudeDelta: 0.065,
+        longitudeDelta: 0.065,
+      },
+      350
+    );
+  }
 
   async function handleRecenterGPS() {
     setLocating(true);
@@ -104,6 +119,7 @@ export default function PoolMapScreen() {
         }}
         showsUserLocation
         showsMyLocationButton={false}
+        onPress={() => setSelectedPool(null)}
       >
         <Marker
           coordinate={kitchenCoords}
@@ -111,6 +127,15 @@ export default function PoolMapScreen() {
           description={`${kitchen?.locality || 'Verified Hub'} • Active Kitchen Pin`}
           pinColor={COLORS.primaryDark}
         />
+
+        {pools.map((pool) => (
+          <PoolCircleOverlay
+            key={pool.id}
+            pool={pool}
+            isSelected={selectedPool?.id === pool.id}
+            onSelect={handleSelectPool}
+          />
+        ))}
       </MapView>
 
       <View style={styles.topHud}>
