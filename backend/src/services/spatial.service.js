@@ -3,11 +3,28 @@ const config = require('../config/env');
 const { haversineMeters, getHubRoomKey } = require('../utils/geo');
 const { resolveTierPrice } = require('../utils/tierPricing');
 
+const MIN_RADIUS_METERS = 500;
+const MAX_RADIUS_METERS = 10000;
+// Half-meter tolerance prevents WGS-84 spheroid vs Haversine rounding from dropping exact 3000m edge kitchens
+const BOUNDARY_EPSILON_METERS = 0.5;
+
+function normalizeRadiusMeters(radiusMeters, fallback = config.defaultRadiusMeters) {
+  const parsed = Number(radiusMeters);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return fallback;
+  }
+  return Math.min(MAX_RADIUS_METERS, Math.max(MIN_RADIUS_METERS, Math.round(parsed)));
+}
+
+function isWithinBoundary(distanceMeters, limitMeters) {
+  return Number(distanceMeters) <= Number(limitMeters) + BOUNDARY_EPSILON_METERS;
+}
+
 async function enrichPoolsWithDistance(matchedRows) {
   if (!matchedRows.length) return [];
 
   const distanceById = new Map(
-    matchedRows.map((row) => [row.id, Math.round(Number(row.distanceMeters || 0))])
+    matchedRows.map((row) => [row.id, Math.max(0, Math.round(Number(row.distanceMeters || 0)))])
   );
 
   const pools = await prisma.orderPool.findMany({
@@ -71,7 +88,8 @@ async function findNearbyOpenPools({
   radiusMeters = config.defaultRadiusMeters,
   commodityId = null,
 }) {
-  const effectiveRadius = Number(radiusMeters) || config.defaultRadiusMeters;
+  const effectiveRadius = normalizeRadiusMeters(radiusMeters);
+  const toleranceRadius = effectiveRadius + BOUNDARY_EPSILON_METERS;
   let matchedRows = [];
 
   try {
@@ -79,10 +97,13 @@ async function findNearbyOpenPools({
       matchedRows = await prisma.$queryRaw`
         SELECT
           id,
-          ST_Distance(
-            center_location,
-            ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography
-          ) AS "distanceMeters"
+          ROUND(
+            ST_Distance(
+              center_location,
+              ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography
+            )::numeric,
+            2
+          )::double precision AS "distanceMeters"
         FROM "OrderPool"
         WHERE status IN ('OPEN', 'EXTENDED')
           AND "cutoffAt" > NOW()
@@ -91,7 +112,7 @@ async function findNearbyOpenPools({
           AND ST_DWithin(
             center_location,
             ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography,
-            ${effectiveRadius}
+            GREATEST("radiusMeters", ${effectiveRadius}) + ${BOUNDARY_EPSILON_METERS}
           )
         ORDER BY "distanceMeters" ASC;
       `;
@@ -99,10 +120,13 @@ async function findNearbyOpenPools({
       matchedRows = await prisma.$queryRaw`
         SELECT
           id,
-          ST_Distance(
-            center_location,
-            ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography
-          ) AS "distanceMeters"
+          ROUND(
+            ST_Distance(
+              center_location,
+              ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography
+            )::numeric,
+            2
+          )::double precision AS "distanceMeters"
         FROM "OrderPool"
         WHERE status IN ('OPEN', 'EXTENDED')
           AND "cutoffAt" > NOW()
@@ -110,7 +134,7 @@ async function findNearbyOpenPools({
           AND ST_DWithin(
             center_location,
             ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography,
-            ${effectiveRadius}
+            GREATEST("radiusMeters", ${effectiveRadius}) + ${BOUNDARY_EPSILON_METERS}
           )
         ORDER BY "distanceMeters" ASC;
       `;
@@ -135,6 +159,7 @@ async function findNearbyOpenPools({
     matchedRows = candidates
       .map((pool) => ({
         id: pool.id,
+        limitMeters: Math.max(pool.radiusMeters || effectiveRadius, effectiveRadius),
         distanceMeters: haversineMeters(
           latitude,
           longitude,
@@ -142,13 +167,16 @@ async function findNearbyOpenPools({
           pool.centerLongitude
         ),
       }))
-      .filter((row) => row.distanceMeters <= effectiveRadius);
+      .filter((row) => isWithinBoundary(row.distanceMeters, Math.min(row.limitMeters, toleranceRadius)));
   }
 
   return enrichPoolsWithDistance(matchedRows);
 }
 
 module.exports = {
+  BOUNDARY_EPSILON_METERS,
+  normalizeRadiusMeters,
+  isWithinBoundary,
   findNearbyOpenPools,
   enrichPoolsWithDistance,
 };
