@@ -11,6 +11,7 @@ import MapView, { Marker } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { useAuth } from '../context/AuthContext';
 import { poolApi } from '../services/api';
+import useDebouncedCallback from '../hooks/useDebouncedCallback';
 import PoolCircleOverlay from '../components/PoolCircleOverlay';
 import PoolDetailSheet from '../components/PoolDetailSheet';
 import { ErrorBanner, StatusBadge } from '../components/UIKit';
@@ -18,10 +19,14 @@ import { COLORS, RADIUS } from '../theme/colors';
 
 const DEFAULT_COORDS = { latitude: 18.5074, longitude: 73.8077 };
 const RADIUS_OPTIONS = [3000, 5000];
+// ~330m minimum pan delta before triggering a fresh spatial query
+const MIN_PAN_DELTA_DEGREES = 0.003;
 
 export default function PoolMapScreen() {
   const { kitchen } = useAuth();
   const mapRef = useRef(null);
+  const lastFetchedCenterRef = useRef(null);
+  const requestSeqRef = useRef(0);
 
   const initialCenter = {
     latitude: Number(kitchen?.latitude) || DEFAULT_COORDS.latitude,
@@ -33,23 +38,43 @@ export default function PoolMapScreen() {
   const [pools, setPools] = useState([]);
   const [selectedPool, setSelectedPool] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshingArea, setRefreshingArea] = useState(false);
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState('');
 
   const fetchPools = useCallback(
-    async (lat, lng, radius = radiusMeters) => {
+    async (lat, lng, radius = radiusMeters, { silent = false } = {}) => {
+      const seq = ++requestSeqRef.current;
       setError('');
+      if (silent) setRefreshingArea(true);
+      else setLoading(true);
+
       try {
         const data = await poolApi.getNearby({
           latitude: lat,
           longitude: lng,
           radiusMeters: radius,
         });
-        setPools(data.pools || []);
+
+        // Ignore stale responses if a newer pan query already completed
+        if (seq !== requestSeqRef.current) return;
+
+        lastFetchedCenterRef.current = { latitude: lat, longitude: lng };
+        const nextPools = data.pools || [];
+        setPools(nextPools);
+
+        setSelectedPool((prev) =>
+          prev ? nextPools.find((p) => p.id === prev.id) || null : null
+        );
       } catch (err) {
-        setError(err.message);
+        if (seq === requestSeqRef.current) {
+          setError(err.message);
+        }
       } finally {
-        setLoading(false);
+        if (seq === requestSeqRef.current) {
+          setLoading(false);
+          setRefreshingArea(false);
+        }
       }
     },
     [radiusMeters]
@@ -58,6 +83,24 @@ export default function PoolMapScreen() {
   useEffect(() => {
     fetchPools(kitchenCoords.latitude, kitchenCoords.longitude, radiusMeters);
   }, [fetchPools, kitchenCoords.latitude, kitchenCoords.longitude, radiusMeters]);
+
+  const debouncedRegionFetch = useDebouncedCallback((region) => {
+    const prev = lastFetchedCenterRef.current;
+    if (prev) {
+      const movedLat = Math.abs(region.latitude - prev.latitude);
+      const movedLng = Math.abs(region.longitude - prev.longitude);
+      if (movedLat < MIN_PAN_DELTA_DEGREES && movedLng < MIN_PAN_DELTA_DEGREES) {
+        return;
+      }
+    }
+
+    fetchPools(
+      Number(region.latitude.toFixed(5)),
+      Number(region.longitude.toFixed(5)),
+      radiusMeters,
+      { silent: true }
+    );
+  }, 400);
 
   function handleSelectPool(pool) {
     setSelectedPool(pool);
@@ -101,6 +144,7 @@ export default function PoolMapScreen() {
         },
         450
       );
+      fetchPools(target.latitude, target.longitude, radiusMeters, { silent: true });
     } catch (err) {
       setError(`GPS refresh failed: ${err.message}`);
     } finally {
@@ -118,8 +162,11 @@ export default function PoolMapScreen() {
           latitudeDelta: 0.075,
           longitudeDelta: 0.075,
         }}
+        minZoomLevel={10}
+        maxZoomLevel={18}
         showsUserLocation
         showsMyLocationButton={false}
+        onRegionChangeComplete={debouncedRegionFetch}
       >
         <Marker
           coordinate={kitchenCoords}
@@ -178,10 +225,12 @@ export default function PoolMapScreen() {
         )}
       </TouchableOpacity>
 
-      {loading ? (
+      {loading || refreshingArea ? (
         <View style={styles.loadingPill}>
           <ActivityIndicator size="small" color={COLORS.primary} />
-          <Text style={styles.loadingText}>Scanning local mandi pools...</Text>
+          <Text style={styles.loadingText}>
+            {loading ? 'Scanning local mandi pools...' : 'Updating map area...'}
+          </Text>
         </View>
       ) : null}
 
@@ -189,6 +238,11 @@ export default function PoolMapScreen() {
         pool={selectedPool}
         visible={Boolean(selectedPool)}
         onClose={() => setSelectedPool(null)}
+        onCutoffExpired={() =>
+          fetchPools(kitchenCoords.latitude, kitchenCoords.longitude, radiusMeters, {
+            silent: true,
+          })
+        }
       />
     </SafeAreaView>
   );
