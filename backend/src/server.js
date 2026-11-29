@@ -16,6 +16,7 @@ const catalogRoutes = require('./routes/catalog.routes');
 const poolRoutes = require('./routes/pool.routes');
 const deliveryRoutes = require('./routes/delivery.routes');
 const analyticsRoutes = require('./routes/analytics.routes');
+const wholesalerRoutes = require('./routes/wholesaler.routes');
 
 const app = express();
 const server = http.createServer(app);
@@ -42,6 +43,7 @@ app.use('/api/catalog', catalogRoutes);
 app.use('/api/pools', poolRoutes);
 app.use('/api/delivery', deliveryRoutes);
 app.use('/api/analytics', analyticsRoutes);
+app.use('/api/wholesaler', wholesalerRoutes);
 
 app.use((err, _req, res, _next) => {
   const statusCode = err.statusCode || 500;
