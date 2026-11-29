@@ -3,14 +3,11 @@ const prisma = require('../config/prisma');
 const { resolveTierPrice } = require('../utils/tierPricing');
 const { getHubRoomKey } = require('../utils/geo');
 const { POOL_EVENTS, poolEventBus } = require('../events/poolEvents');
+const { shouldExpandPool, expandPoolRadius } = require('../services/poolExpansion.service');
 
 let cronTask = null;
 let isSweepRunning = false;
 
-/**
- * Evaluates a single expired OrderPool inside a row-locked transaction.
- * Uses FOR UPDATE SKIP LOCKED so overlapping cron ticks never double-process a pool.
- */
 async function finalizeSinglePool(
   poolId,
   { db = prisma, eventBus = poolEventBus, now = new Date() } = {}
@@ -73,6 +70,7 @@ async function finalizeSinglePool(
           .toFixed(2)
       );
       const effectiveWeight = Math.max(activeWeight, Number(pool.currentWeight || 0));
+      const hubRoomKey = getHubRoomKey(pool.centerLatitude, pool.centerLongitude);
 
       if (effectiveWeight >= Number(pool.moqWeight)) {
         const pricing = resolveTierPrice(
@@ -101,11 +99,32 @@ async function finalizeSinglePool(
         return {
           action: 'CONFIRMED',
           pool: { ...pool, ...updatedPool, pricing },
-          hubRoomKey: getHubRoomKey(pool.centerLatitude, pool.centerLongitude),
+          hubRoomKey,
           meta: {
             finalUnitPrice: pricing.unitPrice,
             activeTierName: pricing.activeTierName,
             totalWeight: effectiveWeight,
+          },
+        };
+      }
+
+      // Near-MOQ auto-recovery: expand radius 3 km -> 5 km and grant a 30-min grace window once
+      if (shouldExpandPool(pool, effectiveWeight)) {
+        const expansion = await expandPoolRadius(tx, pool, { now });
+        return {
+          action: 'EXTENDED',
+          pool: { ...pool, ...expansion.updatedPool },
+          hubRoomKey,
+          meta: {
+            previousRadius: expansion.previousRadius,
+            newRadius: expansion.newRadius,
+            newCutoffAt: expansion.newCutoffAt,
+            graceMinutes: expansion.graceMinutes,
+            weightRemainingForMoq: Number(
+              Math.max(0, Number(pool.moqWeight) - effectiveWeight).toFixed(2)
+            ),
+            newlyReachableKitchensCount: expansion.newlyReachableKitchens.length,
+            newlyReachableKitchens: expansion.newlyReachableKitchens,
           },
         };
       }
@@ -123,9 +142,9 @@ async function finalizeSinglePool(
       return {
         action: 'CANCELLED',
         pool: { ...pool, ...cancelledPool },
-        hubRoomKey: getHubRoomKey(pool.centerLatitude, pool.centerLongitude),
+        hubRoomKey,
         meta: {
-          reason: 'UNDER_MOQ_AT_CUTOFF',
+          reason: pool.extendedOnce ? 'UNDER_MOQ_AFTER_EXPANSION' : 'UNDER_MOQ_BELOW_THRESHOLD',
           finalWeight: effectiveWeight,
           moqWeight: Number(pool.moqWeight),
         },
@@ -136,6 +155,12 @@ async function finalizeSinglePool(
 
   if (outcome.action === 'CONFIRMED') {
     eventBus.emit(POOL_EVENTS.CONFIRMED, {
+      hubRoomKey: outcome.hubRoomKey,
+      pool: outcome.pool,
+      meta: outcome.meta,
+    });
+  } else if (outcome.action === 'EXTENDED') {
+    eventBus.emit(POOL_EVENTS.EXTENDED, {
       hubRoomKey: outcome.hubRoomKey,
       pool: outcome.pool,
       meta: outcome.meta,
