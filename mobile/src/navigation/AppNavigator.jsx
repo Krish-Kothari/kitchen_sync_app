@@ -10,6 +10,7 @@ import OnboardingLocationScreen from '../screens/OnboardingLocationScreen';
 import PoolMapScreen from '../screens/PoolMapScreen';
 import CatalogScreen from '../screens/CatalogScreen';
 import MyOrdersScreen from '../screens/MyOrdersScreen';
+import AnalyticsScreen from '../screens/AnalyticsScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import DeliveryScanScreen from '../screens/DeliveryScanScreen';
 
@@ -24,7 +25,7 @@ function MainTabs() {
         headerTitleStyle: { fontWeight: '800', color: COLORS.textPrimary },
         tabBarActiveTintColor: COLORS.primary,
         tabBarInactiveTintColor: COLORS.textMuted,
-        tabBarLabelStyle: { fontSize: 12, fontWeight: '700' },
+        tabBarLabelStyle: { fontSize: 11, fontWeight: '700' },
       }}
     >
       <Tab.Screen
@@ -41,6 +42,11 @@ function MainTabs() {
         name="Orders"
         component={MyOrdersScreen}
         options={{ title: 'My Pooled Orders', tabBarLabel: 'Orders' }}
+      />
+      <Tab.Screen
+        name="Analytics"
+        component={AnalyticsScreen}
+        options={{ title: 'Savings Analytics', tabBarLabel: 'Savings' }}
       />
       <Tab.Screen
         name="Profile"

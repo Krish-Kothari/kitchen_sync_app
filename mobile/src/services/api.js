@@ -117,4 +117,9 @@ export const deliveryApi = {
       .then((r) => r.data),
 };
 
+export const analyticsApi = {
+  getMySavings: (months = 6) =>
+    api.get('/analytics/me', { params: { months } }).then((r) => r.data),
+};
+
 export default api;
