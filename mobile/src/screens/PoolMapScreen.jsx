@@ -12,9 +12,12 @@ import MapView, { Marker } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { useAuth } from '../context/AuthContext';
 import { poolApi } from '../services/api';
+import { enqueuePoolJoin, isLikelyNetworkFailure } from '../services/offlineQueue';
 import { generateIdempotencyKey } from '../utils/uuid';
 import useDebouncedCallback from '../hooks/useDebouncedCallback';
 import useHubSocket from '../hooks/useHubSocket';
+import useNetworkSync from '../hooks/useNetworkSync';
+import OfflineSyncBanner from '../components/OfflineSyncBanner';
 import PoolCircleOverlay from '../components/PoolCircleOverlay';
 import PoolDetailSheet from '../components/PoolDetailSheet';
 import { ErrorBanner, StatusBadge } from '../components/UIKit';
@@ -52,6 +55,23 @@ export default function PoolMapScreen({ navigation }) {
       setLiveToast((current) => (current === text ? '' : current));
     }, 4000);
   }, []);
+
+  const { isOnline, pendingCount, syncing, flushQueue } = useNetworkSync({
+    onOrderSynced: ({ item, result }) => {
+      if (result?.pool) {
+        setPools((prev) =>
+          prev.map((p) => (p.id === result.pool.id ? { ...p, ...result.pool } : p))
+        );
+      }
+      showLiveToast(`Synced queued order: +${item.quantityWeight} ${item.unit} ${item.commodityName}`);
+    },
+    onOrderDropped: ({ item, error: dropErr }) => {
+      Alert.alert(
+        'Queued Order Could Not Complete',
+        `${item.commodityName} (${item.quantityWeight} ${item.unit}): ${dropErr.message}`
+      );
+    },
+  });
 
   const { connected: socketConnected } = useHubSocket({
     onPoolCreated: ({ pool }) => {
@@ -149,12 +169,29 @@ export default function PoolMapScreen({ navigation }) {
 
   async function handleJoinPool(pool, quantityWeight) {
     const idempotencyKey = generateIdempotencyKey('join');
-    setJoiningPool(true);
+    const unit = pool.commodity?.unit || 'kg';
 
+    if (!isOnline) {
+      await enqueuePoolJoin({
+        poolId: pool.id,
+        commodityName: pool.commodity?.name,
+        hubLocality: pool.hubLocality,
+        unit,
+        quantityWeight,
+        idempotencyKey,
+      });
+      setSelectedPool(null);
+      Alert.alert(
+        'Saved to Offline Queue',
+        `Your +${quantityWeight} ${unit} order for ${pool.commodity?.name} is queued safely and will submit automatically when signal returns.`
+      );
+      return;
+    }
+
+    setJoiningPool(true);
     try {
       const data = await poolApi.joinPool(pool.id, quantityWeight, idempotencyKey);
       const updated = data.pool;
-      const unit = updated.commodity?.unit || 'kg';
 
       setPools((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
       setSelectedPool(null);
@@ -172,6 +209,23 @@ export default function PoolMapScreen({ navigation }) {
         { text: 'View My Orders', onPress: () => navigation.navigate('Orders') },
       ]);
     } catch (err) {
+      if (isLikelyNetworkFailure(err)) {
+        await enqueuePoolJoin({
+          poolId: pool.id,
+          commodityName: pool.commodity?.name,
+          hubLocality: pool.hubLocality,
+          unit,
+          quantityWeight,
+          idempotencyKey,
+        });
+        setSelectedPool(null);
+        Alert.alert(
+          'Connection Interrupted — Order Queued',
+          `Saved +${quantityWeight} ${unit} with idempotency protection. It will retry automatically with zero double-charging.`
+        );
+        return;
+      }
+
       const fallback = err.details?.nearestFallbackPool;
       if (err.status === 409 && fallback) {
         Alert.alert(
@@ -302,6 +356,13 @@ export default function PoolMapScreen({ navigation }) {
             })}
           </View>
         </View>
+
+        <OfflineSyncBanner
+          isOnline={isOnline}
+          pendingCount={pendingCount}
+          syncing={syncing}
+          onManualSync={flushQueue}
+        />
 
         {liveToast ? (
           <View style={styles.toastBanner}>
