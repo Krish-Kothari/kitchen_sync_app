@@ -51,7 +51,10 @@ api.interceptors.response.use(
       error?.message ||
       'Network error. Please check your connection.';
 
-    return Promise.reject(new Error(message));
+    const enrichedError = new Error(message);
+    enrichedError.status = status || 0;
+    enrichedError.details = error?.response?.data?.details || null;
+    return Promise.reject(enrichedError);
   }
 );
 
@@ -78,11 +81,25 @@ export const catalogApi = {
 export const poolApi = {
   getNearby: (params = {}) => api.get('/pools/nearby', { params }).then((r) => r.data),
   getById: (poolId) => api.get(`/pools/${poolId}`).then((r) => r.data),
+  getMyOrders: (status) =>
+    api
+      .get('/pools/my-orders', { params: status && status !== 'ALL' ? { status } : {} })
+      .then((r) => r.data),
   seedPool: (payload, idempotencyKey) =>
     api
       .post('/pools/seed', payload, {
         headers: idempotencyKey ? { 'x-idempotency-key': idempotencyKey } : {},
       })
+      .then((r) => r.data),
+  joinPool: (poolId, quantityWeight, idempotencyKey) =>
+    api
+      .post(
+        `/pools/${poolId}/join`,
+        { quantityWeight },
+        {
+          headers: { 'x-idempotency-key': idempotencyKey },
+        }
+      )
       .then((r) => r.data),
 };
 

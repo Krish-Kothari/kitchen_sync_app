@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   SafeAreaView,
   StyleSheet,
   Text,
@@ -11,6 +12,7 @@ import MapView, { Marker } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { useAuth } from '../context/AuthContext';
 import { poolApi } from '../services/api';
+import { generateIdempotencyKey } from '../utils/uuid';
 import useDebouncedCallback from '../hooks/useDebouncedCallback';
 import PoolCircleOverlay from '../components/PoolCircleOverlay';
 import PoolDetailSheet from '../components/PoolDetailSheet';
@@ -19,10 +21,9 @@ import { COLORS, RADIUS } from '../theme/colors';
 
 const DEFAULT_COORDS = { latitude: 18.5074, longitude: 73.8077 };
 const RADIUS_OPTIONS = [3000, 5000];
-// ~330m minimum pan delta before triggering a fresh spatial query
 const MIN_PAN_DELTA_DEGREES = 0.003;
 
-export default function PoolMapScreen() {
+export default function PoolMapScreen({ navigation }) {
   const { kitchen } = useAuth();
   const mapRef = useRef(null);
   const lastFetchedCenterRef = useRef(null);
@@ -40,6 +41,7 @@ export default function PoolMapScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshingArea, setRefreshingArea] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [joiningPool, setJoiningPool] = useState(false);
   const [error, setError] = useState('');
 
   const fetchPools = useCallback(
@@ -56,7 +58,6 @@ export default function PoolMapScreen() {
           radiusMeters: radius,
         });
 
-        // Ignore stale responses if a newer pan query already completed
         if (seq !== requestSeqRef.current) return;
 
         lastFetchedCenterRef.current = { latitude: lat, longitude: lng };
@@ -113,6 +114,59 @@ export default function PoolMapScreen() {
       },
       350
     );
+  }
+
+  async function handleJoinPool(pool, quantityWeight) {
+    const idempotencyKey = generateIdempotencyKey('join');
+    setJoiningPool(true);
+
+    try {
+      const data = await poolApi.joinPool(pool.id, quantityWeight, idempotencyKey);
+      const updated = data.pool;
+      const unit = updated.commodity?.unit || 'kg';
+
+      setPools((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      setSelectedPool(null);
+
+      const title = data.tierTransition?.tierUpgraded
+        ? `Unlocked ${data.tierTransition.newTierName}!`
+        : 'Joined Wholesale Pool';
+
+      const body = data.tierTransition?.tierUpgraded
+        ? `Added ${quantityWeight} ${unit}. Pool price dropped to ₹${data.tierTransition.newUnitPrice}/${unit} for every kitchen in ${updated.hubLocality}.`
+        : `Added ${quantityWeight} ${unit} of ${updated.commodity?.name}. Live pool rate is ₹${updated.currentUnitPrice}/${unit}.`;
+
+      Alert.alert(title, body, [
+        { text: 'Stay on Map', style: 'cancel' },
+        { text: 'View My Orders', onPress: () => navigation.navigate('Orders') },
+      ]);
+    } catch (err) {
+      const fallback = err.details?.nearestFallbackPool;
+      if (err.status === 409 && fallback) {
+        Alert.alert(
+          'Pool Capacity Reached',
+          `${err.message}\n\nNearest open pool: ${fallback.hubLocality} (${(
+            fallback.distanceMeters / 1000
+          ).toFixed(2)} km away, ₹${fallback.currentUnitPrice}/${fallback.commodity?.unit || 'kg'}).`,
+          [
+            { text: 'Dismiss', style: 'cancel' },
+            {
+              text: 'Switch to Fallback Pool',
+              onPress: () => {
+                setPools((prev) =>
+                  prev.some((p) => p.id === fallback.id) ? prev : [...prev, fallback]
+                );
+                handleSelectPool(fallback);
+              },
+            },
+          ]
+        );
+      } else {
+        Alert.alert('Could Not Join Pool', err.message);
+      }
+    } finally {
+      setJoiningPool(false);
+    }
   }
 
   async function handleRecenterGPS() {
@@ -238,6 +292,8 @@ export default function PoolMapScreen() {
         pool={selectedPool}
         visible={Boolean(selectedPool)}
         onClose={() => setSelectedPool(null)}
+        onJoinPool={handleJoinPool}
+        joining={joiningPool}
         onCutoffExpired={() =>
           fetchPools(kitchenCoords.latitude, kitchenCoords.longitude, radiusMeters, {
             silent: true,
