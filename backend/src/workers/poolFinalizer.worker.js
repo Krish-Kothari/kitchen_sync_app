@@ -5,6 +5,8 @@ const { getHubRoomKey } = require('../utils/geo');
 const { POOL_EVENTS, poolEventBus } = require('../events/poolEvents');
 const { shouldExpandPool, expandPoolRadius } = require('../services/poolExpansion.service');
 const { generateConsolidatedPO } = require('../services/poGenerator.service');
+const { settleRetroactiveInvoices } = require('../services/invoice.service');
+const { buildMilkRunRoute } = require('../services/routing.service');
 
 let cronTask = null;
 let isSweepRunning = false;
@@ -89,18 +91,22 @@ async function finalizeSinglePool(
           },
         });
 
-        await tx.subOrder.updateMany({
-          where: { poolId: pool.id, status: 'PLEDGED' },
-          data: {
-            status: 'LOCKED',
-            unitPriceLocked: pricing.unitPrice,
-          },
+        const invoiceLedger = await settleRetroactiveInvoices(tx, {
+          pool,
+          subOrders: pool.subOrders,
+          finalUnitPrice: pricing.unitPrice,
+        });
+
+        const milkRunRoute = buildMilkRunRoute({
+          wholesaler: pool.commodity.wholesaler,
+          subOrders: pool.subOrders,
         });
 
         const consolidatedPO = await generateConsolidatedPO(tx, {
           pool,
           totalWeight: effectiveWeight,
           finalUnitPrice: pricing.unitPrice,
+          routeWaypoints: milkRunRoute,
           now,
         });
 
@@ -108,6 +114,8 @@ async function finalizeSinglePool(
           action: 'CONFIRMED',
           pool: { ...pool, ...updatedPool, pricing, consolidatedPO },
           consolidatedPO,
+          invoiceLedger,
+          milkRunRoute,
           hubRoomKey,
           meta: {
             poNumber: consolidatedPO.poNumber,
@@ -115,6 +123,9 @@ async function finalizeSinglePool(
             activeTierName: pricing.activeTierName,
             totalWeight: effectiveWeight,
             totalCost: consolidatedPO.totalCost,
+            totalSavings: invoiceLedger.totals.totalSavings,
+            deliveryStops: milkRunRoute.stops.length,
+            estimatedDurationMinutes: milkRunRoute.estimatedDurationMinutes,
           },
         };
       }
