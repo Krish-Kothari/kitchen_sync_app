@@ -6,7 +6,7 @@ const { isValidCoordinate, getHubRoomKey } = require('../utils/geo');
 const { resolveTierPrice, calculateSubOrderProjection } = require('../utils/tierPricing');
 const { findNearbyOpenPools } = require('../services/spatial.service');
 const { joinOrderPool } = require('../services/poolJoin.service');
-const { emitPoolCreated, emitPoolUpdated } = require('../sockets/poolSocket');
+const { POOL_EVENTS, poolEventBus } = require('../events/poolEvents');
 
 async function getNearbyPools(req, res, next) {
   try {
@@ -321,8 +321,7 @@ async function createSeedPool(req, res, next) {
       pricing,
     };
 
-    // Broadcast only after PostgreSQL transaction commits cleanly
-    emitPoolCreated({ hubRoomKey, pool: enrichedPool });
+    poolEventBus.emit(POOL_EVENTS.CREATED, { hubRoomKey, pool: enrichedPool });
 
     res.status(201).json({
       message: 'Seed order pool created and opened to nearby kitchens',
@@ -351,9 +350,8 @@ async function joinPool(req, res, next) {
       idempotencyKey: req.idempotencyKey,
     });
 
-    // Skip socket broadcast on idempotent retries to avoid duplicate client flashes
     if (!result.replayed) {
-      emitPoolUpdated({
+      poolEventBus.emit(POOL_EVENTS.UPDATED, {
         hubRoomKey: result.pool.hubRoomKey,
         pool: result.pool,
         tierTransition: result.tierTransition,
