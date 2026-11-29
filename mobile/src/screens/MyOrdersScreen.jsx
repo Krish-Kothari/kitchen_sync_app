@@ -12,7 +12,9 @@ import {
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { poolApi } from '../services/api';
+import useHubSocket from '../hooks/useHubSocket';
 import CountdownTimer from '../components/CountdownTimer';
+import PoolProgressBar from '../components/PoolProgressBar';
 import {
   ErrorBanner,
   PrimaryButton,
@@ -79,6 +81,51 @@ export default function MyOrdersScreen({ navigation }) {
     }, [fetchOrders])
   );
 
+  // Live-update sub-orders whenever another kitchen joins one of our active pools
+  useHubSocket({
+    onPoolUpdated: ({ pool }) => {
+      if (!pool) return;
+      setOrders((prev) => {
+        let changed = false;
+        const next = prev.map((order) => {
+          if (order.poolId !== pool.id || order.isPriceLocked) return order;
+          changed = true;
+          const nextUnitPrice = pool.pricing?.unitPrice ?? pool.currentUnitPrice;
+          const projectedTotal = Number((order.quantityWeight * nextUnitPrice).toFixed(2));
+          const projectedSavings = Number(
+            Math.max(0, order.retailTotal - projectedTotal).toFixed(2)
+          );
+
+          return {
+            ...order,
+            liveUnitPrice: nextUnitPrice,
+            projectedTotal,
+            projectedSavings,
+            poolSummary: {
+              ...order.poolSummary,
+              currentWeight: pool.currentWeight,
+              participantsCount: pool.participantsCount ?? order.poolSummary.participantsCount,
+              fillPercent: pool.fillPercent ?? order.poolSummary.fillPercent,
+              activeTierName: pool.pricing?.activeTierName ?? order.poolSummary.activeTierName,
+              nextTier: pool.pricing?.nextTier ?? order.poolSummary.nextTier,
+            },
+          };
+        });
+
+        if (changed) {
+          const totalEstimatedSavings = next
+            .filter((o) => o.status !== 'CANCELLED')
+            .reduce((acc, o) => acc + Number(o.projectedSavings || 0), 0);
+          setSummary((s) => ({
+            ...s,
+            totalEstimatedSavings: Number(totalEstimatedSavings.toFixed(2)),
+          }));
+        }
+        return changed ? next : prev;
+      });
+    },
+  });
+
   function renderOrderCard({ item }) {
     const ps = item.poolSummary;
     const badge = getStatusBadgeMeta(item.status);
@@ -128,23 +175,21 @@ export default function MyOrdersScreen({ navigation }) {
           </View>
         </View>
 
-        <View style={styles.progressBlock}>
-          <View style={styles.progressHeader}>
-            <Text style={styles.tierText}>
-              {ps.activeTierName} ({ps.currentWeight}/{ps.moqWeight} {ps.unit})
-            </Text>
-            <Text style={styles.pctText}>{ps.fillPercent}% MOQ</Text>
-          </View>
-          <View style={styles.track}>
-            <View style={[styles.fill, { width: `${ps.fillPercent}%` }]} />
-          </View>
-          {ps.nextTier && isPoolOpen ? (
-            <Text style={styles.retroNote}>
-              Price protection active: {ps.nextTier.weightNeeded} {ps.unit} more drops your rate to ₹
-              {ps.nextTier.unitPrice}/{ps.unit}
-            </Text>
-          ) : null}
-        </View>
+        <PoolProgressBar
+          fillPercent={ps.fillPercent}
+          activeTierName={ps.activeTierName}
+          currentWeight={ps.currentWeight}
+          moqWeight={ps.moqWeight}
+          unit={ps.unit}
+          unitPrice={item.liveUnitPrice}
+        />
+
+        {ps.nextTier && isPoolOpen ? (
+          <Text style={styles.retroNote}>
+            Price protection active: {ps.nextTier.weightNeeded} {ps.unit} more drops your rate to ₹
+            {ps.nextTier.unitPrice}/{ps.unit}
+          </Text>
+        ) : null}
 
         <View style={styles.footerMeta}>
           <Text style={styles.qrMeta} numberOfLines={1}>
@@ -292,26 +337,11 @@ const styles = StyleSheet.create({
   metricVal: { fontSize: 13, fontWeight: '800', color: COLORS.textPrimary },
   metricRate: { fontSize: 13, fontWeight: '800', color: COLORS.accent },
   savingsVal: { fontSize: 13, fontWeight: '800', color: COLORS.primaryDark },
-  progressBlock: { marginBottom: 10 },
-  progressHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 5 },
-  tierText: { fontSize: 12, fontWeight: '700', color: COLORS.textPrimary },
-  pctText: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
-  track: {
-    height: 8,
-    backgroundColor: '#E2E8F0',
-    borderRadius: RADIUS.full,
-    overflow: 'hidden',
-  },
-  fill: {
-    height: '100%',
-    backgroundColor: COLORS.primary,
-    borderRadius: RADIUS.full,
-  },
   retroNote: {
     fontSize: 11,
     color: COLORS.primaryDark,
     fontWeight: '600',
-    marginTop: 6,
+    marginBottom: 10,
   },
   footerMeta: {
     flexDirection: 'row',

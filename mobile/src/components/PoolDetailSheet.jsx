@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import CountdownTimer from './CountdownTimer';
+import PoolProgressBar from './PoolProgressBar';
 import SavingsCalculator from './SavingsCalculator';
 import { PrimaryButton, SecondaryButton, StatusBadge } from './UIKit';
 import { COLORS, RADIUS } from '../theme/colors';
@@ -30,7 +31,7 @@ export default function PoolDetailSheet({
       setQuantity(String(Math.min(10, remaining)));
       setExpired(new Date(pool.cutoffAt).getTime() <= Date.now());
     }
-  }, [pool]);
+  }, [pool?.id]);
 
   if (!pool) return null;
 
@@ -38,6 +39,7 @@ export default function PoolDetailSheet({
   const remainingCap = Math.max(0, Number(pool.maxCapacity) - Number(pool.currentWeight));
   const fillPercent = Math.min(100, Number(pool.fillPercent || 0));
   const distanceKm = (Number(pool.distanceMeters || 0) / 1000).toFixed(2);
+  const liveRate = pool.pricing?.unitPrice ?? pool.currentUnitPrice;
 
   function handleJoinSubmit() {
     if (expired) {
@@ -50,22 +52,13 @@ export default function PoolDetailSheet({
       return;
     }
     if (qty > remainingCap) {
-      Alert.alert(
-        'Capacity Exceeded',
-        `Only ${remainingCap} ${unit} remaining in this pool.`
-      );
+      Alert.alert('Capacity Exceeded', `Only ${remainingCap} ${unit} remaining in this pool.`);
       return;
     }
 
     if (typeof onJoinPool === 'function') {
       onJoinPool(pool, qty);
-      return;
     }
-
-    Alert.alert(
-      'Ready to Join Pool',
-      `Selected ${qty} ${unit} of ${pool.commodity?.name} in ${pool.hubLocality}. Atomic join endpoint connects in Day 6.`
-    );
   }
 
   return (
@@ -125,21 +118,20 @@ export default function PoolDetailSheet({
               <View style={styles.statBox}>
                 <Text style={styles.statLabel}>Live Rate</Text>
                 <Text style={styles.statPrice}>
-                  ₹{pool.pricing?.unitPrice ?? pool.currentUnitPrice}/{unit}
+                  ₹{liveRate}/{unit}
                 </Text>
               </View>
             </View>
 
             <View style={styles.progressSection}>
-              <View style={styles.progressLabelRow}>
-                <Text style={styles.progressLabel}>
-                  Active Tier: {pool.pricing?.activeTierName || 'Retail Base'}
-                </Text>
-                <Text style={styles.progressPct}>{fillPercent}% of MOQ</Text>
-              </View>
-              <View style={styles.progressTrack}>
-                <View style={[styles.progressFill, { width: `${fillPercent}%` }]} />
-              </View>
+              <PoolProgressBar
+                fillPercent={fillPercent}
+                activeTierName={pool.pricing?.activeTierName || 'Retail Base'}
+                currentWeight={pool.currentWeight}
+                moqWeight={pool.moqWeight}
+                unit={unit}
+                unitPrice={liveRate}
+              />
               <Text style={styles.capacityNote}>
                 Remaining pool capacity: {remainingCap} {unit} (Max {pool.maxCapacity} {unit})
               </Text>
@@ -218,28 +210,10 @@ const styles = StyleSheet.create({
   statVal: { fontSize: 14, fontWeight: '800', color: COLORS.textPrimary },
   statPrice: { fontSize: 15, fontWeight: '800', color: COLORS.primaryDark },
   progressSection: { marginBottom: 14 },
-  progressLabelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 6,
-  },
-  progressLabel: { fontSize: 13, fontWeight: '700', color: COLORS.textPrimary },
-  progressPct: { fontSize: 13, fontWeight: '800', color: COLORS.primary },
-  progressTrack: {
-    height: 10,
-    backgroundColor: '#E2E8F0',
-    borderRadius: RADIUS.full,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: COLORS.primary,
-    borderRadius: RADIUS.full,
-  },
   capacityNote: {
     fontSize: 12,
     color: COLORS.textSecondary,
-    marginTop: 6,
+    marginTop: 2,
   },
   actionsRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
   closeBtn: { flex: 0.42 },
