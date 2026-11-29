@@ -1,11 +1,14 @@
 require('dotenv').config();
 
 const requiredVars = ['DATABASE_URL', 'JWT_SECRET'];
+const missingVars = requiredVars.filter((key) => !process.env[key]);
 
-for (const key of requiredVars) {
-  if (!process.env[key]) {
-    console.warn(`[env] Warning: ${key} is not set. Using fallback for local development.`);
-  }
+if (process.env.NODE_ENV === 'production' && missingVars.length > 0) {
+  throw new Error(`Missing required production environment variable(s): ${missingVars.join(', ')}`);
+}
+
+for (const key of missingVars) {
+  console.warn(`[env] Warning: ${key} is not set. Using fallback for local development.`);
 }
 
 module.exports = {

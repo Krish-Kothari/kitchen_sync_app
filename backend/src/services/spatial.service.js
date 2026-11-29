@@ -98,9 +98,12 @@ async function findNearbyOpenPools({
         SELECT
           id,
           ROUND(
-            ST_Distance(
+            extensions.ST_Distance(
               center_location,
-              ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography
+              extensions.ST_SetSRID(
+                extensions.ST_MakePoint(${longitude}, ${latitude}),
+                4326
+              )::extensions.geography
             )::numeric,
             2
           )::double precision AS "distanceMeters"
@@ -109,9 +112,12 @@ async function findNearbyOpenPools({
           AND "cutoffAt" > NOW()
           AND "commodityId" = ${commodityId}
           AND center_location IS NOT NULL
-          AND ST_DWithin(
+          AND extensions.ST_DWithin(
             center_location,
-            ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography,
+            extensions.ST_SetSRID(
+              extensions.ST_MakePoint(${longitude}, ${latitude}),
+              4326
+            )::extensions.geography,
             GREATEST("radiusMeters", ${effectiveRadius}) + ${BOUNDARY_EPSILON_METERS}
           )
         ORDER BY "distanceMeters" ASC;
@@ -121,9 +127,12 @@ async function findNearbyOpenPools({
         SELECT
           id,
           ROUND(
-            ST_Distance(
+            extensions.ST_Distance(
               center_location,
-              ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography
+              extensions.ST_SetSRID(
+                extensions.ST_MakePoint(${longitude}, ${latitude}),
+                4326
+              )::extensions.geography
             )::numeric,
             2
           )::double precision AS "distanceMeters"
@@ -131,9 +140,12 @@ async function findNearbyOpenPools({
         WHERE status IN ('OPEN', 'EXTENDED')
           AND "cutoffAt" > NOW()
           AND center_location IS NOT NULL
-          AND ST_DWithin(
+          AND extensions.ST_DWithin(
             center_location,
-            ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326)::geography,
+            extensions.ST_SetSRID(
+              extensions.ST_MakePoint(${longitude}, ${latitude}),
+              4326
+            )::extensions.geography,
             GREATEST("radiusMeters", ${effectiveRadius}) + ${BOUNDARY_EPSILON_METERS}
           )
         ORDER BY "distanceMeters" ASC;

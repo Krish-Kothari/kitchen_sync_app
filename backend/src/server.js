@@ -4,7 +4,6 @@ const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
 const config = require('./config/env');
-const { initPoolSocket } = require('./sockets/poolSocket');
 const { attachNotificationListeners } = require('./services/notification.service');
 const {
   startPoolFinalizerWorker,
@@ -20,7 +19,10 @@ const wholesalerRoutes = require('./routes/wholesaler.routes');
 
 const app = express();
 const server = http.createServer(app);
-const io = initPoolSocket(server);
+const io =
+  process.env.VERCEL === '1'
+    ? null
+    : require('./sockets/poolSocket').initPoolSocket(server);
 attachNotificationListeners();
 
 app.use(helmet());
@@ -37,6 +39,7 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+app.use('/api/cron', require('./routes/cron.routes'));
 app.use('/api/auth', authRoutes);
 app.use('/api/kitchens', kitchenRoutes);
 app.use('/api/catalog', catalogRoutes);
@@ -64,4 +67,7 @@ if (require.main === module) {
   process.on('SIGTERM', stopPoolFinalizerWorker);
 }
 
-module.exports = { app, server, io };
+module.exports = app;
+module.exports.app = app;
+module.exports.server = server;
+module.exports.io = io;

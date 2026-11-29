@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "Geographic micro-order aggregation API for cloud kitchens",
   "main": "src/server.js",
+  "engines": {
+    "node": "22.x || 24.x"
+  },
   "scripts": {
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",

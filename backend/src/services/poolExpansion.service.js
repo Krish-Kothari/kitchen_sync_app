@@ -45,23 +45,32 @@ async function findNewlyReachableKitchens(tx, pool, { previousRadius, nextRadius
         locality,
         "expoPushToken",
         ROUND(
-          ST_Distance(
+          extensions.ST_Distance(
             location,
-            ST_SetSRID(ST_MakePoint(${pool.centerLongitude}, ${pool.centerLatitude}), 4326)::geography
+            extensions.ST_SetSRID(
+              extensions.ST_MakePoint(${pool.centerLongitude}, ${pool.centerLatitude}),
+              4326
+            )::extensions.geography
           )::numeric,
           0
         ) AS "distanceMeters"
       FROM "Kitchen"
       WHERE "isVerified" = true
         AND location IS NOT NULL
-        AND ST_DWithin(
+        AND extensions.ST_DWithin(
           location,
-          ST_SetSRID(ST_MakePoint(${pool.centerLongitude}, ${pool.centerLatitude}), 4326)::geography,
+          extensions.ST_SetSRID(
+            extensions.ST_MakePoint(${pool.centerLongitude}, ${pool.centerLatitude}),
+            4326
+          )::extensions.geography,
           ${nextRadius}
         )
-        AND NOT ST_DWithin(
+        AND NOT extensions.ST_DWithin(
           location,
-          ST_SetSRID(ST_MakePoint(${pool.centerLongitude}, ${pool.centerLatitude}), 4326)::geography,
+          extensions.ST_SetSRID(
+            extensions.ST_MakePoint(${pool.centerLongitude}, ${pool.centerLatitude}),
+            4326
+          )::extensions.geography,
           ${previousRadius}
         )
       ORDER BY "distanceMeters" ASC;

@@ -116,18 +116,24 @@ async function getNearbyKitchens(req, res, next) {
           latitude,
           longitude,
           ROUND(
-            ST_Distance(
+            extensions.ST_Distance(
               location,
-              ST_SetSRID(ST_MakePoint(${me.longitude}, ${me.latitude}), 4326)::geography
+              extensions.ST_SetSRID(
+                extensions.ST_MakePoint(${me.longitude}, ${me.latitude}),
+                4326
+              )::extensions.geography
             )::numeric,
             0
           ) AS "distanceMeters"
         FROM "Kitchen"
         WHERE id <> ${me.id}
           AND location IS NOT NULL
-          AND ST_DWithin(
+          AND extensions.ST_DWithin(
             location,
-            ST_SetSRID(ST_MakePoint(${me.longitude}, ${me.latitude}), 4326)::geography,
+            extensions.ST_SetSRID(
+              extensions.ST_MakePoint(${me.longitude}, ${me.latitude}),
+              4326
+            )::extensions.geography,
             ${radiusMeters}
           )
         ORDER BY "distanceMeters" ASC;
