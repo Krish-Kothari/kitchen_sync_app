@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Modal,
   SafeAreaView,
   StyleSheet,
   Text,
@@ -20,12 +21,22 @@ import useNetworkSync from '../hooks/useNetworkSync';
 import OfflineSyncBanner from '../components/OfflineSyncBanner';
 import PoolCircleOverlay from '../components/PoolCircleOverlay';
 import PoolDetailSheet from '../components/PoolDetailSheet';
-import { ErrorBanner, StatusBadge } from '../components/UIKit';
+import { ErrorBanner, SecondaryButton, StatusBadge } from '../components/UIKit';
 import { COLORS, RADIUS } from '../theme/colors';
 
 const DEFAULT_COORDS = { latitude: 18.5074, longitude: 73.8077 };
 const RADIUS_OPTIONS = [3000, 5000];
 const MIN_PAN_DELTA_DEGREES = 0.003;
+const MAX_FETCH_ZOOM_DELTA = 0.32;
+
+const PUNE_LOCALITY_HUBS = [
+  { name: 'Kothrud', latitude: 18.5074, longitude: 73.8077 },
+  { name: 'Karve Nagar', latitude: 18.4962, longitude: 73.8165 },
+  { name: 'Erandwane', latitude: 18.5118, longitude: 73.8286 },
+  { name: 'Bavdhan', latitude: 18.5135, longitude: 73.7705 },
+  { name: 'Baner', latitude: 18.559, longitude: 73.7868 },
+  { name: 'Viman Nagar', latitude: 18.5679, longitude: 73.9143 },
+];
 
 export default function PoolMapScreen({ navigation }) {
   const { kitchen } = useAuth();
@@ -39,10 +50,14 @@ export default function PoolMapScreen({ navigation }) {
   };
 
   const [kitchenCoords, setKitchenCoords] = useState(initialCenter);
+  const [activeHubName, setActiveHubName] = useState(kitchen?.locality || 'Kothrud');
   const [radiusMeters, setRadiusMeters] = useState(3000);
   const [pools, setPools] = useState([]);
   const [selectedPool, setSelectedPool] = useState(null);
   const [liveToast, setLiveToast] = useState('');
+  const [permissionDenied, setPermissionDenied] = useState(false);
+  const [hubPickerVisible, setHubPickerVisible] = useState(false);
+  const [zoomWarning, setZoomWarning] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshingArea, setRefreshingArea] = useState(false);
   const [locating, setLocating] = useState(false);
@@ -93,6 +108,9 @@ export default function PoolMapScreen({ navigation }) {
         );
       }
     },
+    onReconnectResync: () => {
+      fetchPools(kitchenCoords.latitude, kitchenCoords.longitude, radiusMeters, { silent: true });
+    },
   });
 
   const fetchPools = useCallback(
@@ -137,6 +155,13 @@ export default function PoolMapScreen({ navigation }) {
   }, [fetchPools, kitchenCoords.latitude, kitchenCoords.longitude, radiusMeters]);
 
   const debouncedRegionFetch = useDebouncedCallback((region) => {
+    // Prevent wide city-level zoom-outs from querying irrelevant distant hubs
+    if (region.latitudeDelta > MAX_FETCH_ZOOM_DELTA || region.longitudeDelta > MAX_FETCH_ZOOM_DELTA) {
+      setZoomWarning(true);
+      return;
+    }
+    setZoomWarning(false);
+
     const prev = lastFetchedCenterRef.current;
     if (prev) {
       const movedLat = Math.abs(region.latitude - prev.latitude);
@@ -153,6 +178,24 @@ export default function PoolMapScreen({ navigation }) {
       { silent: true }
     );
   }, 400);
+
+  function handleSelectLocalityHub(hub) {
+    setHubPickerVisible(false);
+    setActiveHubName(hub.name);
+    setKitchenCoords({ latitude: hub.latitude, longitude: hub.longitude });
+    setZoomWarning(false);
+
+    mapRef.current?.animateToRegion(
+      {
+        latitude: hub.latitude,
+        longitude: hub.longitude,
+        latitudeDelta: radiusMeters > 3000 ? 0.1 : 0.07,
+        longitudeDelta: radiusMeters > 3000 ? 0.1 : 0.07,
+      },
+      400
+    );
+    fetchPools(hub.latitude, hub.longitude, radiusMeters, { silent: true });
+  }
 
   function handleSelectPool(pool) {
     setSelectedPool(pool);
@@ -259,22 +302,26 @@ export default function PoolMapScreen({ navigation }) {
     setError('');
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
-      let target = {
-        latitude: Number(kitchen?.latitude) || DEFAULT_COORDS.latitude,
-        longitude: Number(kitchen?.longitude) || DEFAULT_COORDS.longitude,
-      };
-
-      if (status === 'granted') {
-        const pos = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-        });
-        target = {
-          latitude: Number(pos.coords.latitude.toFixed(6)),
-          longitude: Number(pos.coords.longitude.toFixed(6)),
-        };
+      if (status !== 'granted') {
+        setPermissionDenied(true);
+        setHubPickerVisible(true);
+        return;
       }
 
+      setPermissionDenied(false);
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+
+      const target = {
+        latitude: Number(pos.coords.latitude.toFixed(6)),
+        longitude: Number(pos.coords.longitude.toFixed(6)),
+      };
+
       setKitchenCoords(target);
+      setActiveHubName(kitchen?.locality || 'Live GPS');
+      setZoomWarning(false);
+
       mapRef.current?.animateToRegion(
         {
           ...target,
@@ -284,8 +331,9 @@ export default function PoolMapScreen({ navigation }) {
         450
       );
       fetchPools(target.latitude, target.longitude, radiusMeters, { silent: true });
-    } catch (err) {
-      setError(`GPS refresh failed: ${err.message}`);
+    } catch (_err) {
+      setPermissionDenied(true);
+      setHubPickerVisible(true);
     } finally {
       setLocating(false);
     }
@@ -301,16 +349,16 @@ export default function PoolMapScreen({ navigation }) {
           latitudeDelta: 0.075,
           longitudeDelta: 0.075,
         }}
-        minZoomLevel={10}
+        minZoomLevel={11}
         maxZoomLevel={18}
-        showsUserLocation
+        showsUserLocation={!permissionDenied}
         showsMyLocationButton={false}
         onRegionChangeComplete={debouncedRegionFetch}
       >
         <Marker
           coordinate={kitchenCoords}
           title={kitchen?.name || 'Your Kitchen'}
-          description={`${kitchen?.locality || 'Verified Hub'} • Active Kitchen Pin`}
+          description={`${activeHubName} • Active Hub Pin`}
           pinColor={COLORS.primaryDark}
         />
 
@@ -334,7 +382,7 @@ export default function PoolMapScreen({ navigation }) {
               ]}
             />
             <StatusBadge
-              label={`${pools.length} pools • ${radiusMeters / 1000} km`}
+              label={`${pools.length} pools • ${activeHubName}`}
               variant="success"
             />
           </View>
@@ -364,6 +412,23 @@ export default function PoolMapScreen({ navigation }) {
           onManualSync={flushQueue}
         />
 
+        {permissionDenied ? (
+          <TouchableOpacity
+            onPress={() => setHubPickerVisible(true)}
+            style={styles.fallbackBanner}
+          >
+            <Text style={styles.fallbackText}>
+              GPS permission unavailable — Tap here to switch Pune hub manually
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+
+        {zoomWarning ? (
+          <View style={styles.zoomBanner}>
+            <Text style={styles.zoomText}>Zoom closer to scan active 3 km micro-order pools</Text>
+          </View>
+        ) : null}
+
         {liveToast ? (
           <View style={styles.toastBanner}>
             <Text style={styles.toastText}>{liveToast}</Text>
@@ -373,17 +438,26 @@ export default function PoolMapScreen({ navigation }) {
         <ErrorBanner message={error} />
       </View>
 
-      <TouchableOpacity
-        onPress={handleRecenterGPS}
-        disabled={locating}
-        style={styles.recenterBtn}
-      >
-        {locating ? (
-          <ActivityIndicator size="small" color={COLORS.primary} />
-        ) : (
-          <Text style={styles.recenterText}>Re-center GPS</Text>
-        )}
-      </TouchableOpacity>
+      <View style={styles.bottomControls}>
+        <TouchableOpacity
+          onPress={() => setHubPickerVisible(true)}
+          style={styles.hubBtn}
+        >
+          <Text style={styles.recenterText}>Switch Hub</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={handleRecenterGPS}
+          disabled={locating}
+          style={styles.recenterBtn}
+        >
+          {locating ? (
+            <ActivityIndicator size="small" color={COLORS.primary} />
+          ) : (
+            <Text style={styles.recenterText}>Re-center GPS</Text>
+          )}
+        </TouchableOpacity>
+      </View>
 
       {loading || refreshingArea ? (
         <View style={styles.loadingPill}>
@@ -393,6 +467,46 @@ export default function PoolMapScreen({ navigation }) {
           </Text>
         </View>
       ) : null}
+
+      <Modal
+        visible={hubPickerVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setHubPickerVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <Text style={styles.modalTitle}>Select Pune Micro-Hub</Text>
+            <Text style={styles.modalSub}>
+              Browse nearby wholesale pools without GPS permissions.
+            </Text>
+
+            {PUNE_LOCALITY_HUBS.map((hub) => {
+              const active = activeHubName === hub.name;
+              return (
+                <TouchableOpacity
+                  key={hub.name}
+                  onPress={() => handleSelectLocalityHub(hub)}
+                  style={[styles.hubOption, active && styles.hubOptionActive]}
+                >
+                  <Text style={[styles.hubOptionName, active && styles.hubOptionNameActive]}>
+                    {hub.name}
+                  </Text>
+                  <Text style={styles.hubOptionCoords}>
+                    {hub.latitude.toFixed(4)}, {hub.longitude.toFixed(4)}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+
+            <SecondaryButton
+              title="Close"
+              onPress={() => setHubPickerVisible(false)}
+              style={styles.modalCloseBtn}
+            />
+          </View>
+        </View>
+      </Modal>
 
       <PoolDetailSheet
         pool={selectedPool}
@@ -431,7 +545,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     marginBottom: 8,
   },
-  hudLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  hudLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
   liveDot: { width: 9, height: 9, borderRadius: 999 },
   radiusToggle: { flexDirection: 'row', gap: 6 },
   radiusChip: {
@@ -448,6 +562,22 @@ const styles = StyleSheet.create({
   },
   radiusText: { fontSize: 12, fontWeight: '700', color: COLORS.textSecondary },
   radiusTextActive: { color: '#FFFFFF' },
+  fallbackBanner: {
+    backgroundColor: COLORS.warningSoft,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 8,
+  },
+  fallbackText: { fontSize: 12, fontWeight: '700', color: COLORS.warning },
+  zoomBanner: {
+    backgroundColor: COLORS.accentSoft,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 8,
+  },
+  zoomText: { fontSize: 12, fontWeight: '700', color: COLORS.accent },
   toastBanner: {
     backgroundColor: '#0F172A',
     borderRadius: RADIUS.md,
@@ -456,10 +586,27 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   toastText: { color: '#DCFCE7', fontSize: 13, fontWeight: '700' },
-  recenterBtn: {
+  bottomControls: {
     position: 'absolute',
     right: 16,
     bottom: 24,
+    flexDirection: 'row',
+    gap: 10,
+  },
+  hubBtn: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.full,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    elevation: 4,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  recenterBtn: {
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -488,4 +635,37 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   loadingText: { fontSize: 12, fontWeight: '600', color: COLORS.textSecondary },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: COLORS.surface,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    padding: 20,
+    paddingBottom: 30,
+  },
+  modalTitle: { fontSize: 19, fontWeight: '800', color: COLORS.textPrimary },
+  modalSub: { fontSize: 13, color: COLORS.textSecondary, marginTop: 4, marginBottom: 14 },
+  hubOption: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: 8,
+  },
+  hubOptionActive: {
+    backgroundColor: COLORS.primarySoft,
+    borderColor: COLORS.primary,
+  },
+  hubOptionName: { fontSize: 14, fontWeight: '700', color: COLORS.textPrimary },
+  hubOptionNameActive: { color: COLORS.primaryDark },
+  hubOptionCoords: { fontSize: 12, color: COLORS.textSecondary },
+  modalCloseBtn: { marginTop: 8 },
 });
