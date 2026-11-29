@@ -44,3 +44,9 @@ npm run ios
 ```
 
 These commands use `expo run:android` and `expo run:ios`, building native projects on the first run. The Android native project is included in `mobile/android/`; iOS native files are generated locally with Xcode support.
+
+For Android emulator development, forward the backend port after starting the emulator:
+
+```bash
+adb reverse tcp:5000 tcp:5000
+```

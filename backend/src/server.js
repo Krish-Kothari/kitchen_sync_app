@@ -56,8 +56,8 @@ app.use((err, _req, res, _next) => {
 
 if (require.main === module) {
   startPoolFinalizerWorker();
-  server.listen(config.port, () => {
-    console.log(`[CloudPool API + Socket.io] Listening on http://localhost:${config.port}`);
+  server.listen(config.port, '0.0.0.0', () => {
+    console.log(`[CloudPool API + Socket.io] Listening on http://0.0.0.0:${config.port}`);
   });
 
   process.on('SIGINT', stopPoolFinalizerWorker);

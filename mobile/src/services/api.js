@@ -1,12 +1,33 @@
 import axios from 'axios';
-import { Platform } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const TOKEN_STORAGE_KEY = '@cloudpool_jwt_token';
 
+function getDevelopmentApiBaseUrl() {
+  if (Platform.OS === 'android') {
+    const scriptUrl = NativeModules.SourceCode?.scriptURL;
+    const metroHost = scriptUrl?.match(/^(?:https?:\/\/)?([^/:]+)(?::\d+)?/)?.[1];
+    if (
+      metroHost &&
+      metroHost !== 'localhost' &&
+      metroHost !== '127.0.0.1' &&
+      metroHost !== '10.0.2.2'
+    ) {
+      return `http://${metroHost}:5000/api`;
+    }
+    return 'http://localhost:5000/api';
+  }
+
+  if (Platform.OS === 'ios') {
+    return 'http://localhost:5000/api';
+  }
+
+  return 'http://localhost:5000/api';
+}
+
 export const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL ||
-  (Platform.OS === 'android' ? 'http://10.0.2.2:5000/api' : 'http://localhost:5000/api');
+  process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '') || getDevelopmentApiBaseUrl();
 
 let unauthorizedHandler = null;
 
@@ -48,7 +69,9 @@ api.interceptors.response.use(
 
     const message =
       error?.response?.data?.error ||
-      error?.message ||
+      (!error?.response
+        ? `Cannot reach the CloudPool server at ${API_BASE_URL}. Start the backend and confirm this device is on the same network.`
+        : error?.message) ||
       'Network error. Please check your connection.';
 
     const enrichedError = new Error(message);
