@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { COLORS, RADIUS } from '../theme/colors';
 
 export default function OfflineSyncBanner({
@@ -33,9 +33,9 @@ export default function OfflineSyncBanner({
       {syncing ? (
         <ActivityIndicator size="small" color={textColor} />
       ) : isOnline && pendingCount > 0 && onManualSync ? (
-        <TouchableOpacity onPress={onManualSync} style={styles.syncBtn}>
+        <Pressable accessibilityRole="button" onPress={onManualSync} style={styles.syncBtn}>
           <Text style={styles.syncBtnText}>Sync Now</Text>
-        </TouchableOpacity>
+        </Pressable>
       ) : null}
     </View>
   );

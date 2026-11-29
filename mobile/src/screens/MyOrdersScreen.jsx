@@ -7,7 +7,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
+  Pressable,
   View,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -244,7 +244,7 @@ export default function MyOrdersScreen({ navigation }) {
         {STATUS_FILTERS.map((f) => {
           const active = selectedFilter === f.key;
           return (
-            <TouchableOpacity
+            <Pressable
               key={f.key}
               onPress={() => setSelectedFilter(f.key)}
               style={[styles.filterChip, active && styles.filterChipActive]}
@@ -252,7 +252,7 @@ export default function MyOrdersScreen({ navigation }) {
               <Text style={[styles.filterText, active && styles.filterTextActive]}>
                 {f.label}
               </Text>
-            </TouchableOpacity>
+            </Pressable>
           );
         })}
       </ScrollView>

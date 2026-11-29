@@ -32,7 +32,8 @@
         {
           "cameraPermission": "Allow CloudPool to scan wholesale delivery QR codes."
         }
-      ]
+      ],
+      "expo-asset"
     ]
   }
 }

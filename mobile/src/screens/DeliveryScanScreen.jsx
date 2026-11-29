@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Alert,
+  Linking,
   SafeAreaView,
   ScrollView,
   StyleSheet,
@@ -120,6 +121,13 @@ export default function DeliveryScanScreen({ route, navigation }) {
                 onPress={requestPermission}
                 style={styles.permBtn}
               />
+              {permission?.canAskAgain === false ? (
+                <SecondaryButton
+                  title="Open Device Settings"
+                  onPress={() => Linking.openSettings()}
+                  style={styles.permBtn}
+                />
+              ) : null}
             </View>
           )}
         </View>

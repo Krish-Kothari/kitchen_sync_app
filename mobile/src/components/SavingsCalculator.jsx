@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { COLORS, RADIUS } from '../theme/colors';
 
 const STEP_PRESETS = [5, 10, 25];
@@ -71,9 +71,9 @@ export default function SavingsCalculator({
       </View>
 
       <View style={styles.stepperRow}>
-        <TouchableOpacity onPress={() => adjustBy(-5)} style={styles.stepBtn}>
+        <Pressable accessibilityRole="button" onPress={() => adjustBy(-5)} style={styles.stepBtn}>
           <Text style={styles.stepBtnText}>-5</Text>
-        </TouchableOpacity>
+        </Pressable>
 
         <TextInput
           keyboardType="numeric"
@@ -82,14 +82,14 @@ export default function SavingsCalculator({
           style={styles.qtyInput}
         />
 
-        <TouchableOpacity onPress={() => adjustBy(5)} style={styles.stepBtn}>
+        <Pressable accessibilityRole="button" onPress={() => adjustBy(5)} style={styles.stepBtn}>
           <Text style={styles.stepBtnText}>+5</Text>
-        </TouchableOpacity>
+        </Pressable>
       </View>
 
       <View style={styles.presetRow}>
         {STEP_PRESETS.map((preset) => (
-          <TouchableOpacity
+          <Pressable
             key={preset}
             onPress={() => onChangeQuantity(String(preset))}
             style={styles.presetChip}
@@ -97,7 +97,7 @@ export default function SavingsCalculator({
             <Text style={styles.presetText}>
               {preset} {commodity.unit}
             </Text>
-          </TouchableOpacity>
+          </Pressable>
         ))}
       </View>
 

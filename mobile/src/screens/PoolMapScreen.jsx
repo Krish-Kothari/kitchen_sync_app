@@ -6,7 +6,7 @@ import {
   SafeAreaView,
   StyleSheet,
   Text,
-  TouchableOpacity,
+  Pressable,
   View,
 } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
@@ -38,7 +38,7 @@ const PUNE_LOCALITY_HUBS = [
   { name: 'Viman Nagar', latitude: 18.5679, longitude: 73.9143 },
 ];
 
-export default function PoolMapScreen({ navigation }) {
+export default function PoolMapScreen({ route, navigation }) {
   const { kitchen } = useAuth();
   const mapRef = useRef(null);
   const lastFetchedCenterRef = useRef(null);
@@ -153,6 +153,13 @@ export default function PoolMapScreen({ navigation }) {
   useEffect(() => {
     fetchPools(kitchenCoords.latitude, kitchenCoords.longitude, radiusMeters);
   }, [fetchPools, kitchenCoords.latitude, kitchenCoords.longitude, radiusMeters]);
+
+  useEffect(() => {
+    const focusPoolId = route?.params?.focusPoolId;
+    if (!focusPoolId || pools.length === 0) return;
+    const pool = pools.find((item) => item.id === focusPoolId);
+    if (pool) handleSelectPool(pool);
+  }, [route?.params?.focusPoolId, pools]);
 
   const debouncedRegionFetch = useDebouncedCallback((region) => {
     // Prevent wide city-level zoom-outs from querying irrelevant distant hubs
@@ -391,7 +398,7 @@ export default function PoolMapScreen({ navigation }) {
             {RADIUS_OPTIONS.map((r) => {
               const active = radiusMeters === r;
               return (
-                <TouchableOpacity
+                <Pressable
                   key={r}
                   onPress={() => setRadiusMeters(r)}
                   style={[styles.radiusChip, active && styles.radiusChipActive]}
@@ -399,7 +406,7 @@ export default function PoolMapScreen({ navigation }) {
                   <Text style={[styles.radiusText, active && styles.radiusTextActive]}>
                     {r / 1000} km
                   </Text>
-                </TouchableOpacity>
+                </Pressable>
               );
             })}
           </View>
@@ -413,14 +420,14 @@ export default function PoolMapScreen({ navigation }) {
         />
 
         {permissionDenied ? (
-          <TouchableOpacity
+          <Pressable
             onPress={() => setHubPickerVisible(true)}
             style={styles.fallbackBanner}
           >
             <Text style={styles.fallbackText}>
               GPS permission unavailable — Tap here to switch Pune hub manually
             </Text>
-          </TouchableOpacity>
+          </Pressable>
         ) : null}
 
         {zoomWarning ? (
@@ -439,14 +446,14 @@ export default function PoolMapScreen({ navigation }) {
       </View>
 
       <View style={styles.bottomControls}>
-        <TouchableOpacity
+        <Pressable
           onPress={() => setHubPickerVisible(true)}
           style={styles.hubBtn}
         >
           <Text style={styles.recenterText}>Switch Hub</Text>
-        </TouchableOpacity>
+        </Pressable>
 
-        <TouchableOpacity
+        <Pressable
           onPress={handleRecenterGPS}
           disabled={locating}
           style={styles.recenterBtn}
@@ -456,7 +463,7 @@ export default function PoolMapScreen({ navigation }) {
           ) : (
             <Text style={styles.recenterText}>Re-center GPS</Text>
           )}
-        </TouchableOpacity>
+        </Pressable>
       </View>
 
       {loading || refreshingArea ? (
@@ -484,7 +491,7 @@ export default function PoolMapScreen({ navigation }) {
             {PUNE_LOCALITY_HUBS.map((hub) => {
               const active = activeHubName === hub.name;
               return (
-                <TouchableOpacity
+                <Pressable
                   key={hub.name}
                   onPress={() => handleSelectLocalityHub(hub)}
                   style={[styles.hubOption, active && styles.hubOptionActive]}
@@ -495,7 +502,7 @@ export default function PoolMapScreen({ navigation }) {
                   <Text style={styles.hubOptionCoords}>
                     {hub.latitude.toFixed(4)}, {hub.longitude.toFixed(4)}
                   </Text>
-                </TouchableOpacity>
+                </Pressable>
               );
             })}
 

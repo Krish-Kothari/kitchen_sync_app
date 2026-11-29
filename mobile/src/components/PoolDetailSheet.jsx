@@ -5,7 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
+  Pressable,
   View,
 } from 'react-native';
 import CountdownTimer from './CountdownTimer';
@@ -69,7 +69,7 @@ export default function PoolDetailSheet({
       onRequestClose={onClose}
     >
       <View style={styles.backdrop}>
-        <TouchableOpacity style={styles.backdropTouch} activeOpacity={1} onPress={onClose} />
+        <Pressable accessibilityRole="button" style={styles.backdropTouch} onPress={onClose} />
 
         <View style={styles.sheet}>
           <View style={styles.handle} />

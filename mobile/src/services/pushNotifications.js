@@ -1,11 +1,11 @@
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { kitchenApi } from './api';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
-    shouldShowAlert: true,
+    shouldShowAlert: AppState.currentState !== 'active',
     shouldPlaySound: true,
     shouldSetBadge: false,
   }),

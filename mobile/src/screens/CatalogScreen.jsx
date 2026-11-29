@@ -10,7 +10,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
+  Pressable,
   View,
 } from 'react-native';
 import { catalogApi, poolApi } from '../services/api';
@@ -206,13 +206,13 @@ export default function CatalogScreen({ navigation }) {
           {categories.map((cat) => {
             const active = selectedCategory === cat;
             return (
-              <TouchableOpacity
+              <Pressable
                 key={cat}
                 onPress={() => setSelectedCategory(cat)}
                 style={[styles.chip, active && styles.chipActive]}
               >
                 <Text style={[styles.chipText, active && styles.chipTextActive]}>{cat}</Text>
-              </TouchableOpacity>
+              </Pressable>
             );
           })}
         </ScrollView>
@@ -268,7 +268,7 @@ export default function CatalogScreen({ navigation }) {
               {CUTOFF_OPTIONS.map((hrs) => {
                 const active = cutoffHours === hrs;
                 return (
-                  <TouchableOpacity
+                  <Pressable
                     key={hrs}
                     onPress={() => setCutoffHours(hrs)}
                     style={[styles.cutoffPill, active && styles.cutoffPillActive]}
@@ -276,7 +276,7 @@ export default function CatalogScreen({ navigation }) {
                     <Text style={[styles.cutoffText, active && styles.cutoffTextActive]}>
                       {hrs} hrs
                     </Text>
-                  </TouchableOpacity>
+                  </Pressable>
                 );
               })}
             </View>
