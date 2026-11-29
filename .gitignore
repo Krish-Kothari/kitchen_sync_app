@@ -3,6 +3,7 @@ node_modules/
 .env.local
 dist/
 build/
+.vercel/
 .expo/
 .expo-shared/
 npm-debug.*

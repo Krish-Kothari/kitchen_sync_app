@@ -16,7 +16,7 @@ function getDevelopmentApiBaseUrl() {
     ) {
       return `http://${metroHost}:5000/api`;
     }
-    return 'http://localhost:5000/api';
+    return 'http://127.0.0.1:5000/api';
   }
 
   if (Platform.OS === 'ios') {
@@ -67,10 +67,14 @@ api.interceptors.response.use(
       }
     }
 
+    const connectionHint =
+      Platform.OS === 'android'
+        ? 'Start the backend and run `adb reverse tcp:5000 tcp:5000`.'
+        : 'Start the backend and confirm this device is on the same network.';
     const message =
       error?.response?.data?.error ||
       (!error?.response
-        ? `Cannot reach the CloudPool server at ${API_BASE_URL}. Start the backend and confirm this device is on the same network.`
+        ? `Cannot reach the CloudPool server at ${API_BASE_URL}. ${connectionHint}`
         : error?.message) ||
       'Network error. Please check your connection.';
 

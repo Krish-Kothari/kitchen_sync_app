@@ -16,7 +16,7 @@ import { poolApi } from '../services/api';
 import { enqueuePoolJoin, isLikelyNetworkFailure } from '../services/offlineQueue';
 import { generateIdempotencyKey } from '../utils/uuid';
 import useDebouncedCallback from '../hooks/useDebouncedCallback';
-import useHubSocket from '../hooks/useHubSocket';
+import usePeriodicRefresh from '../hooks/usePeriodicRefresh';
 import useNetworkSync from '../hooks/useNetworkSync';
 import OfflineSyncBanner from '../components/OfflineSyncBanner';
 import PoolCircleOverlay from '../components/PoolCircleOverlay';
@@ -42,6 +42,7 @@ export default function PoolMapScreen({ route, navigation }) {
   const { kitchen } = useAuth();
   const mapRef = useRef(null);
   const lastFetchedCenterRef = useRef(null);
+  const currentSearchRef = useRef(initialCenter);
   const requestSeqRef = useRef(0);
 
   const initialCenter = {
@@ -88,37 +89,13 @@ export default function PoolMapScreen({ route, navigation }) {
     },
   });
 
-  const { connected: socketConnected } = useHubSocket({
-    onPoolCreated: ({ pool }) => {
-      if (!pool) return;
-      setPools((prev) => (prev.some((p) => p.id === pool.id) ? prev : [pool, ...prev]));
-      showLiveToast(`New ${pool.hubLocality} pool: ${pool.commodity?.name}`);
-    },
-    onPoolUpdated: ({ pool, tierTransition }) => {
-      if (!pool) return;
-      setPools((prev) =>
-        prev.some((p) => p.id === pool.id)
-          ? prev.map((p) => (p.id === pool.id ? { ...p, ...pool } : p))
-          : prev
-      );
-      setSelectedPool((prev) => (prev?.id === pool.id ? { ...prev, ...pool } : prev));
-      if (tierTransition?.tierUpgraded) {
-        showLiveToast(
-          `${pool.commodity?.name} dropped to ₹${tierTransition.newUnitPrice}/${pool.commodity?.unit || 'kg'}!`
-        );
-      }
-    },
-    onReconnectResync: () => {
-      fetchPools(kitchenCoords.latitude, kitchenCoords.longitude, radiusMeters, { silent: true });
-    },
-  });
-
   const fetchPools = useCallback(
-    async (lat, lng, radius = radiusMeters, { silent = false } = {}) => {
+    async (lat, lng, radius = radiusMeters, { silent = false, quiet = false } = {}) => {
       const seq = ++requestSeqRef.current;
+      currentSearchRef.current = { latitude: lat, longitude: lng };
       setError('');
-      if (silent) setRefreshingArea(true);
-      else setLoading(true);
+      if (!silent) setLoading(true);
+      else if (!quiet) setRefreshingArea(true);
 
       try {
         const data = await poolApi.getNearby({
@@ -149,6 +126,18 @@ export default function PoolMapScreen({ route, navigation }) {
     },
     [radiusMeters]
   );
+
+  const refreshNearbyPools = useCallback(
+    () => {
+      const currentCenter = currentSearchRef.current;
+      return fetchPools(currentCenter.latitude, currentCenter.longitude, radiusMeters, {
+        silent: true,
+        quiet: true,
+      });
+    },
+    [fetchPools, radiusMeters]
+  );
+  const { active: updatesActive } = usePeriodicRefresh({ onRefresh: refreshNearbyPools });
 
   useEffect(() => {
     fetchPools(kitchenCoords.latitude, kitchenCoords.longitude, radiusMeters);
@@ -385,9 +374,10 @@ export default function PoolMapScreen({ route, navigation }) {
             <View
               style={[
                 styles.liveDot,
-                { backgroundColor: socketConnected ? COLORS.primary : COLORS.textMuted },
+                { backgroundColor: updatesActive ? COLORS.primary : COLORS.textMuted },
               ]}
             />
+            <Text style={styles.updateStatus}>{updatesActive ? '15s refresh' : 'Paused'}</Text>
             <StatusBadge
               label={`${pools.length} pools • ${activeHubName}`}
               variant="success"
@@ -554,6 +544,7 @@ const styles = StyleSheet.create({
   },
   hudLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
   liveDot: { width: 9, height: 9, borderRadius: 999 },
+  updateStatus: { color: COLORS.textMuted, fontSize: 10, fontWeight: '700' },
   radiusToggle: { flexDirection: 'row', gap: 6 },
   radiusChip: {
     paddingHorizontal: 10,

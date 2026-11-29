@@ -6,7 +6,6 @@ import {
   setUnauthorizedHandler,
   TOKEN_STORAGE_KEY,
 } from '../services/api';
-import { disconnectHubSocket } from '../services/socket';
 
 const AuthContext = createContext(null);
 
@@ -17,7 +16,6 @@ export function AuthProvider({ children }) {
   const [bootstrapping, setBootstrapping] = useState(true);
 
   const clearSession = useCallback(async () => {
-    disconnectHubSocket();
     await AsyncStorage.removeItem(TOKEN_STORAGE_KEY);
     setToken(null);
     setKitchen(null);
@@ -33,7 +31,6 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
-      disconnectHubSocket();
       setToken(null);
       setKitchen(null);
       setHubRoomKey(null);

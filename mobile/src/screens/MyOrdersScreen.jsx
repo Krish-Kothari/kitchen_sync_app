@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { poolApi } from '../services/api';
-import useHubSocket from '../hooks/useHubSocket';
+import usePeriodicRefresh from '../hooks/usePeriodicRefresh';
 import CountdownTimer from '../components/CountdownTimer';
 import PoolProgressBar from '../components/PoolProgressBar';
 import {
@@ -82,49 +82,11 @@ export default function MyOrdersScreen({ navigation }) {
     }, [fetchOrders])
   );
 
-  useHubSocket({
-    onPoolUpdated: ({ pool }) => {
-      if (!pool) return;
-      setOrders((prev) => {
-        let changed = false;
-        const next = prev.map((order) => {
-          if (order.poolId !== pool.id || order.isPriceLocked) return order;
-          changed = true;
-          const nextUnitPrice = pool.pricing?.unitPrice ?? pool.currentUnitPrice;
-          const projectedTotal = Number((order.quantityWeight * nextUnitPrice).toFixed(2));
-          const projectedSavings = Number(
-            Math.max(0, order.retailTotal - projectedTotal).toFixed(2)
-          );
-
-          return {
-            ...order,
-            liveUnitPrice: nextUnitPrice,
-            projectedTotal,
-            projectedSavings,
-            poolSummary: {
-              ...order.poolSummary,
-              currentWeight: pool.currentWeight,
-              participantsCount: pool.participantsCount ?? order.poolSummary.participantsCount,
-              fillPercent: pool.fillPercent ?? order.poolSummary.fillPercent,
-              activeTierName: pool.pricing?.activeTierName ?? order.poolSummary.activeTierName,
-              nextTier: pool.pricing?.nextTier ?? order.poolSummary.nextTier,
-            },
-          };
-        });
-
-        if (changed) {
-          const totalEstimatedSavings = next
-            .filter((o) => o.status !== 'CANCELLED')
-            .reduce((acc, o) => acc + Number(o.projectedSavings || 0), 0);
-          setSummary((s) => ({
-            ...s,
-            totalEstimatedSavings: Number(totalEstimatedSavings.toFixed(2)),
-          }));
-        }
-        return changed ? next : prev;
-      });
-    },
-  });
+  const refreshOrders = useCallback(
+    () => fetchOrders({ isRefresh: true }),
+    [fetchOrders]
+  );
+  usePeriodicRefresh({ onRefresh: refreshOrders });
 
   function renderOrderCard({ item }) {
     const ps = item.poolSummary;
