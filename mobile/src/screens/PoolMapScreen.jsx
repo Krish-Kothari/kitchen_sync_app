@@ -14,6 +14,7 @@ import { useAuth } from '../context/AuthContext';
 import { poolApi } from '../services/api';
 import { generateIdempotencyKey } from '../utils/uuid';
 import useDebouncedCallback from '../hooks/useDebouncedCallback';
+import useHubSocket from '../hooks/useHubSocket';
 import PoolCircleOverlay from '../components/PoolCircleOverlay';
 import PoolDetailSheet from '../components/PoolDetailSheet';
 import { ErrorBanner, StatusBadge } from '../components/UIKit';
@@ -38,11 +39,41 @@ export default function PoolMapScreen({ navigation }) {
   const [radiusMeters, setRadiusMeters] = useState(3000);
   const [pools, setPools] = useState([]);
   const [selectedPool, setSelectedPool] = useState(null);
+  const [liveToast, setLiveToast] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshingArea, setRefreshingArea] = useState(false);
   const [locating, setLocating] = useState(false);
   const [joiningPool, setJoiningPool] = useState(false);
   const [error, setError] = useState('');
+
+  const showLiveToast = useCallback((text) => {
+    setLiveToast(text);
+    setTimeout(() => {
+      setLiveToast((current) => (current === text ? '' : current));
+    }, 4000);
+  }, []);
+
+  const { connected: socketConnected } = useHubSocket({
+    onPoolCreated: ({ pool }) => {
+      if (!pool) return;
+      setPools((prev) => (prev.some((p) => p.id === pool.id) ? prev : [pool, ...prev]));
+      showLiveToast(`New ${pool.hubLocality} pool: ${pool.commodity?.name}`);
+    },
+    onPoolUpdated: ({ pool, tierTransition }) => {
+      if (!pool) return;
+      setPools((prev) =>
+        prev.some((p) => p.id === pool.id)
+          ? prev.map((p) => (p.id === pool.id ? { ...p, ...pool } : p))
+          : prev
+      );
+      setSelectedPool((prev) => (prev?.id === pool.id ? { ...prev, ...pool } : prev));
+      if (tierTransition?.tierUpgraded) {
+        showLiveToast(
+          `${pool.commodity?.name} dropped to ₹${tierTransition.newUnitPrice}/${pool.commodity?.unit || 'kg'}!`
+        );
+      }
+    },
+  });
 
   const fetchPools = useCallback(
     async (lat, lng, radius = radiusMeters, { silent = false } = {}) => {
@@ -241,10 +272,18 @@ export default function PoolMapScreen({ navigation }) {
 
       <View style={styles.topHud}>
         <View style={styles.hudRow}>
-          <StatusBadge
-            label={`${pools.length} open pools within ${radiusMeters / 1000} km`}
-            variant="success"
-          />
+          <View style={styles.hudLeft}>
+            <View
+              style={[
+                styles.liveDot,
+                { backgroundColor: socketConnected ? COLORS.primary : COLORS.textMuted },
+              ]}
+            />
+            <StatusBadge
+              label={`${pools.length} pools • ${radiusMeters / 1000} km`}
+              variant="success"
+            />
+          </View>
 
           <View style={styles.radiusToggle}>
             {RADIUS_OPTIONS.map((r) => {
@@ -263,6 +302,12 @@ export default function PoolMapScreen({ navigation }) {
             })}
           </View>
         </View>
+
+        {liveToast ? (
+          <View style={styles.toastBanner}>
+            <Text style={styles.toastText}>{liveToast}</Text>
+          </View>
+        ) : null}
 
         <ErrorBanner message={error} />
       </View>
@@ -325,6 +370,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     marginBottom: 8,
   },
+  hudLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  liveDot: { width: 9, height: 9, borderRadius: 999 },
   radiusToggle: { flexDirection: 'row', gap: 6 },
   radiusChip: {
     paddingHorizontal: 10,
@@ -340,6 +387,14 @@ const styles = StyleSheet.create({
   },
   radiusText: { fontSize: 12, fontWeight: '700', color: COLORS.textSecondary },
   radiusTextActive: { color: '#FFFFFF' },
+  toastBanner: {
+    backgroundColor: '#0F172A',
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 8,
+  },
+  toastText: { color: '#DCFCE7', fontSize: 13, fontWeight: '700' },
   recenterBtn: {
     position: 'absolute',
     right: 16,
