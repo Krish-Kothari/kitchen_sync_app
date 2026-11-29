@@ -18,6 +18,7 @@ import PoolProgressBar from '../components/PoolProgressBar';
 import {
   ErrorBanner,
   PrimaryButton,
+  SecondaryButton,
   SectionCard,
   StatusBadge,
 } from '../components/UIKit';
@@ -81,7 +82,6 @@ export default function MyOrdersScreen({ navigation }) {
     }, [fetchOrders])
   );
 
-  // Live-update sub-orders whenever another kitchen joins one of our active pools
   useHubSocket({
     onPoolUpdated: ({ pool }) => {
       if (!pool) return;
@@ -130,6 +130,8 @@ export default function MyOrdersScreen({ navigation }) {
     const ps = item.poolSummary;
     const badge = getStatusBadgeMeta(item.status);
     const isPoolOpen = ps.status === 'OPEN' || ps.status === 'EXTENDED';
+    const canVerifyDelivery =
+      item.status === 'LOCKED' || item.status === 'OUT_FOR_DELIVERY';
 
     return (
       <SectionCard style={styles.card}>
@@ -191,6 +193,14 @@ export default function MyOrdersScreen({ navigation }) {
           </Text>
         ) : null}
 
+        {canVerifyDelivery ? (
+          <SecondaryButton
+            title="Scan Crate QR to Verify Delivery"
+            onPress={() => navigation.navigate('DeliveryScan', { order: item })}
+            style={styles.scanBtn}
+          />
+        ) : null}
+
         <View style={styles.footerMeta}>
           <Text style={styles.qrMeta} numberOfLines={1}>
             Delivery Token: {item.deliveryQrCode.slice(0, 12).toUpperCase()}
@@ -215,6 +225,14 @@ export default function MyOrdersScreen({ navigation }) {
           <Text style={styles.summaryLabel}>Total Mandi Savings</Text>
           <Text style={styles.summarySavings}>₹{summary.totalEstimatedSavings.toFixed(0)}</Text>
         </View>
+      </View>
+
+      <View style={styles.quickBar}>
+        <SecondaryButton
+          title="Open QR Delivery Scanner"
+          onPress={() => navigation.navigate('DeliveryScan')}
+          style={styles.quickScanBtn}
+        />
       </View>
 
       <ScrollView
@@ -297,7 +315,9 @@ const styles = StyleSheet.create({
   summaryLabel: { fontSize: 12, color: COLORS.textSecondary, marginBottom: 4 },
   summaryValue: { fontSize: 22, fontWeight: '800', color: COLORS.textPrimary },
   summarySavings: { fontSize: 22, fontWeight: '800', color: COLORS.primaryDark },
-  filterBar: { maxHeight: 52, marginTop: 8 },
+  quickBar: { paddingHorizontal: 16, marginTop: 10 },
+  quickScanBtn: { paddingVertical: 10 },
+  filterBar: { maxHeight: 52, marginTop: 6 },
   filterContent: { paddingHorizontal: 16, alignItems: 'center', gap: 8 },
   filterChip: {
     paddingHorizontal: 14,
@@ -343,6 +363,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginBottom: 10,
   },
+  scanBtn: { marginBottom: 10 },
   footerMeta: {
     flexDirection: 'row',
     justifyContent: 'space-between',

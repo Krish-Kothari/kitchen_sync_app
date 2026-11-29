@@ -11,6 +11,7 @@ import PoolMapScreen from '../screens/PoolMapScreen';
 import CatalogScreen from '../screens/CatalogScreen';
 import MyOrdersScreen from '../screens/MyOrdersScreen';
 import ProfileScreen from '../screens/ProfileScreen';
+import DeliveryScanScreen from '../screens/DeliveryScanScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -78,6 +79,11 @@ export default function AppNavigator() {
             name="UpdateLocation"
             component={OnboardingLocationScreen}
             options={{ headerShown: true, title: 'Update Kitchen Pin' }}
+          />
+          <Stack.Screen
+            name="DeliveryScan"
+            component={DeliveryScanScreen}
+            options={{ headerShown: true, title: 'QR Delivery Handoff' }}
           />
         </>
       )}

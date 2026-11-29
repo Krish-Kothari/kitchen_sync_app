@@ -85,6 +85,7 @@ export const poolApi = {
     api
       .get('/pools/my-orders', { params: status && status !== 'ALL' ? { status } : {} })
       .then((r) => r.data),
+  getInvoice: (poolId) => api.get(`/pools/${poolId}/invoice`).then((r) => r.data),
   seedPool: (payload, idempotencyKey) =>
     api
       .post('/pools/seed', payload, {
@@ -100,6 +101,19 @@ export const poolApi = {
           headers: { 'x-idempotency-key': idempotencyKey },
         }
       )
+      .then((r) => r.data),
+};
+
+export const deliveryApi = {
+  getPending: () => api.get('/delivery/pending').then((r) => r.data),
+  verifyHandoff: ({ qrCode, receivedWeight }) =>
+    api
+      .post('/delivery/verify', {
+        qrCode,
+        ...(receivedWeight !== undefined && receivedWeight !== ''
+          ? { receivedWeight: Number(receivedWeight) }
+          : {}),
+      })
       .then((r) => r.data),
 };
 
