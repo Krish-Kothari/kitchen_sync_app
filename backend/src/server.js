@@ -5,6 +5,7 @@ const helmet = require('helmet');
 const morgan = require('morgan');
 const config = require('./config/env');
 const { initPoolSocket } = require('./sockets/poolSocket');
+const { attachNotificationListeners } = require('./services/notification.service');
 const {
   startPoolFinalizerWorker,
   stopPoolFinalizerWorker,
@@ -17,6 +18,7 @@ const poolRoutes = require('./routes/pool.routes');
 const app = express();
 const server = http.createServer(app);
 const io = initPoolSocket(server);
+attachNotificationListeners();
 
 app.use(helmet());
 app.use(cors({ origin: '*' }));
