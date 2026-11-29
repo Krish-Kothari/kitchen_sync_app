@@ -48,6 +48,8 @@ model Kitchen {
   updatedAt     DateTime    @updatedAt
   createdPools  OrderPool[] @relation("PoolCreator")
   subOrders     SubOrder[]
+
+  @@index([locality, isVerified])
 }
 
 model Wholesaler {
@@ -120,7 +122,8 @@ model OrderPool {
   consolidatedPO   ConsolidatedPO?
 
   @@index([status, cutoffAt])
-  @@index([commodityId, status])
+  @@index([commodityId, status, cutoffAt])
+  @@index([hubLocality, status])
 }
 
 model SubOrder {
@@ -141,7 +144,7 @@ model SubOrder {
   updatedAt       DateTime       @updatedAt
 
   @@index([poolId, status])
-  @@index([kitchenId, createdAt])
+  @@index([kitchenId, status, createdAt])
 }
 
 model ConsolidatedPO {
@@ -157,6 +160,8 @@ model ConsolidatedPO {
   routeWaypoints Json?
   dispatchedAt   DateTime?
   createdAt      DateTime   @default(now())
+
+  @@index([wholesalerId, dispatchedAt])
 }
 
 model IdempotencyRecord {
@@ -165,4 +170,6 @@ model IdempotencyRecord {
   responseStatus Int
   responseBody   Json
   createdAt      DateTime @default(now())
+
+  @@index([createdAt])
 }
