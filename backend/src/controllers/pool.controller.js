@@ -6,6 +6,7 @@ const { isValidCoordinate, getHubRoomKey } = require('../utils/geo');
 const { resolveTierPrice, calculateSubOrderProjection } = require('../utils/tierPricing');
 const { findNearbyOpenPools } = require('../services/spatial.service');
 const { joinOrderPool } = require('../services/poolJoin.service');
+const { emitPoolCreated, emitPoolUpdated } = require('../sockets/poolSocket');
 
 async function getNearbyPools(req, res, next) {
   try {
@@ -307,19 +308,26 @@ async function createSeedPool(req, res, next) {
       return { pool, subOrder };
     });
 
+    const hubRoomKey = getHubRoomKey(kitchen.latitude, kitchen.longitude);
+    const enrichedPool = {
+      ...result.pool,
+      hubRoomKey,
+      participantsCount: 1,
+      moqReached: result.pool.currentWeight >= result.pool.moqWeight,
+      fillPercent: Math.min(
+        100,
+        Math.round((result.pool.currentWeight / Math.max(result.pool.moqWeight, 1)) * 100)
+      ),
+      pricing,
+    };
+
+    // Broadcast only after PostgreSQL transaction commits cleanly
+    emitPoolCreated({ hubRoomKey, pool: enrichedPool });
+
     res.status(201).json({
       message: 'Seed order pool created and opened to nearby kitchens',
-      hubRoomKey: getHubRoomKey(kitchen.latitude, kitchen.longitude),
-      pool: {
-        ...result.pool,
-        participantsCount: 1,
-        moqReached: result.pool.currentWeight >= result.pool.moqWeight,
-        fillPercent: Math.min(
-          100,
-          Math.round((result.pool.currentWeight / Math.max(result.pool.moqWeight, 1)) * 100)
-        ),
-        pricing,
-      },
+      hubRoomKey,
+      pool: enrichedPool,
       subOrder: result.subOrder,
     });
   } catch (err) {
@@ -343,6 +351,16 @@ async function joinPool(req, res, next) {
       idempotencyKey: req.idempotencyKey,
     });
 
+    // Skip socket broadcast on idempotent retries to avoid duplicate client flashes
+    if (!result.replayed) {
+      emitPoolUpdated({
+        hubRoomKey: result.pool.hubRoomKey,
+        pool: result.pool,
+        tierTransition: result.tierTransition,
+        joinedByKitchenId: req.user.id,
+      });
+    }
+
     res.status(result.replayed ? 200 : 201).json({
       message: result.replayed
         ? 'Idempotent replay: sub-order already recorded'
@@ -355,7 +373,6 @@ async function joinPool(req, res, next) {
       tierTransition: result.tierTransition,
     });
   } catch (err) {
-    // On 409 capacity cap or closed pool, discover the nearest open fallback pool for the same commodity
     if (
       err.statusCode === 409 &&
       err.details?.commodityId &&
@@ -389,7 +406,7 @@ async function joinPool(req, res, next) {
           };
         }
       } catch (_fallbackLookupErr) {
-        // Keep the original 409 error intact if fallback discovery fails
+        // Keep original 409 error intact if fallback lookup fails
       }
     }
 
