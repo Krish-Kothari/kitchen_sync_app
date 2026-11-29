@@ -45,6 +45,23 @@ export function connectHubSocket({ token, hubRoomKey }) {
   return socket;
 }
 
+export function ensureSocketForegroundSync(hubRoomKey) {
+  if (hubRoomKey) {
+    desiredHubRoom = hubRoomKey;
+  }
+  if (!socket) return false;
+
+  if (!socket.connected) {
+    socket.connect();
+    return true;
+  }
+
+  if (desiredHubRoom) {
+    socket.emit('hub:join', { hubRoomKey: desiredHubRoom });
+  }
+  return false;
+}
+
 export function joinHubRoom(hubRoomKey) {
   if (!hubRoomKey) return;
   desiredHubRoom = hubRoomKey;
