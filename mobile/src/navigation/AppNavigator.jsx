@@ -9,21 +9,11 @@ import RegisterScreen from '../screens/RegisterScreen';
 import OnboardingLocationScreen from '../screens/OnboardingLocationScreen';
 import PoolMapScreen from '../screens/PoolMapScreen';
 import CatalogScreen from '../screens/CatalogScreen';
+import MyOrdersScreen from '../screens/MyOrdersScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
-
-function OrdersPlaceholder() {
-  return (
-    <View style={styles.placeholder}>
-      <Text style={styles.placeholderTitle}>My Sub-Orders</Text>
-      <Text style={styles.placeholderSub}>
-        Active pool commitments and locked rates arrive in Day 6.
-      </Text>
-    </View>
-  );
-}
 
 function MainTabs() {
   return (
@@ -48,8 +38,8 @@ function MainTabs() {
       />
       <Tab.Screen
         name="Orders"
-        component={OrdersPlaceholder}
-        options={{ title: 'My Orders', tabBarLabel: 'Orders' }}
+        component={MyOrdersScreen}
+        options={{ title: 'My Pooled Orders', tabBarLabel: 'Orders' }}
       />
       <Tab.Screen
         name="Profile"
@@ -107,24 +97,5 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: COLORS.textSecondary,
-  },
-  placeholder: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-  },
-  placeholderTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-    marginBottom: 8,
-  },
-  placeholderSub: {
-    fontSize: 14,
-    color: COLORS.textSecondary,
-    textAlign: 'center',
-    lineHeight: 20,
   },
 });
