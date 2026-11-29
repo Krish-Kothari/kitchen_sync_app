@@ -4,6 +4,7 @@ const { resolveTierPrice } = require('../utils/tierPricing');
 const { getHubRoomKey } = require('../utils/geo');
 const { POOL_EVENTS, poolEventBus } = require('../events/poolEvents');
 const { shouldExpandPool, expandPoolRadius } = require('../services/poolExpansion.service');
+const { generateConsolidatedPO } = require('../services/poGenerator.service');
 
 let cronTask = null;
 let isSweepRunning = false;
@@ -96,19 +97,28 @@ async function finalizeSinglePool(
           },
         });
 
+        const consolidatedPO = await generateConsolidatedPO(tx, {
+          pool,
+          totalWeight: effectiveWeight,
+          finalUnitPrice: pricing.unitPrice,
+          now,
+        });
+
         return {
           action: 'CONFIRMED',
-          pool: { ...pool, ...updatedPool, pricing },
+          pool: { ...pool, ...updatedPool, pricing, consolidatedPO },
+          consolidatedPO,
           hubRoomKey,
           meta: {
+            poNumber: consolidatedPO.poNumber,
             finalUnitPrice: pricing.unitPrice,
             activeTierName: pricing.activeTierName,
             totalWeight: effectiveWeight,
+            totalCost: consolidatedPO.totalCost,
           },
         };
       }
 
-      // Near-MOQ auto-recovery: expand radius 3 km -> 5 km and grant a 30-min grace window once
       if (shouldExpandPool(pool, effectiveWeight)) {
         const expansion = await expandPoolRadius(tx, pool, { now });
         return {
