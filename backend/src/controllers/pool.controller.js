@@ -3,8 +3,9 @@ const prisma = require('../config/prisma');
 const config = require('../config/env');
 const AppError = require('../utils/appError');
 const { isValidCoordinate, getHubRoomKey } = require('../utils/geo');
-const { resolveTierPrice } = require('../utils/tierPricing');
+const { resolveTierPrice, calculateSubOrderProjection } = require('../utils/tierPricing');
 const { findNearbyOpenPools } = require('../services/spatial.service');
+const { joinOrderPool } = require('../services/poolJoin.service');
 
 async function getNearbyPools(req, res, next) {
   try {
@@ -39,6 +40,110 @@ async function getNearbyPools(req, res, next) {
       radiusMeters,
       count: pools.length,
       pools,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function getMySubOrders(req, res, next) {
+  try {
+    const { status } = req.query;
+    const allowedStatuses = ['PLEDGED', 'LOCKED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED'];
+
+    const where = {
+      kitchenId: req.user.id,
+      ...(status && allowedStatuses.includes(String(status).toUpperCase())
+        ? { status: String(status).toUpperCase() }
+        : {}),
+    };
+
+    const subOrders = await prisma.subOrder.findMany({
+      where,
+      include: {
+        pool: {
+          include: {
+            commodity: {
+              include: {
+                tiers: { orderBy: { minWeight: 'asc' } },
+                wholesaler: {
+                  select: { id: true, businessName: true, rating: true },
+                },
+              },
+            },
+            _count: { select: { subOrders: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    let totalEstimatedSavings = 0;
+    let activeOrdersCount = 0;
+
+    const enriched = subOrders.map((order) => {
+      const pool = order.pool;
+      const pricing = resolveTierPrice(
+        pool.commodity.retailPrice,
+        pool.commodity.tiers,
+        pool.currentWeight
+      );
+
+      const effectiveUnitPrice =
+        order.unitPriceLocked !== null && order.unitPriceLocked !== undefined
+          ? Number(order.unitPriceLocked)
+          : pricing.unitPrice;
+
+      const projection = calculateSubOrderProjection(
+        pool.commodity.retailPrice,
+        effectiveUnitPrice,
+        order.quantityWeight
+      );
+
+      if (order.status !== 'CANCELLED') {
+        totalEstimatedSavings += projection.savingsAmount;
+      }
+      if (order.status === 'PLEDGED' || order.status === 'LOCKED' || order.status === 'OUT_FOR_DELIVERY') {
+        activeOrdersCount += 1;
+      }
+
+      return {
+        ...order,
+        liveUnitPrice: effectiveUnitPrice,
+        isPriceLocked: order.unitPriceLocked !== null,
+        projectedTotal: projection.totalAmount,
+        retailTotal: projection.retailAmount,
+        projectedSavings: projection.savingsAmount,
+        poolSummary: {
+          id: pool.id,
+          status: pool.status,
+          hubLocality: pool.hubLocality,
+          cutoffAt: pool.cutoffAt,
+          currentWeight: pool.currentWeight,
+          moqWeight: pool.moqWeight,
+          maxCapacity: pool.maxCapacity,
+          participantsCount: pool._count.subOrders,
+          fillPercent: Math.min(
+            100,
+            Math.round((pool.currentWeight / Math.max(pool.moqWeight, 1)) * 100)
+          ),
+          activeTierName: pricing.activeTierName,
+          nextTier: pricing.nextTier,
+          commodityName: pool.commodity.name,
+          unit: pool.commodity.unit,
+          retailPrice: pool.commodity.retailPrice,
+          wholesalerName: pool.commodity.wholesaler?.businessName,
+        },
+      };
+    });
+
+    res.status(200).json({
+      count: enriched.length,
+      summary: {
+        activeOrdersCount,
+        totalEstimatedSavings: Number(totalEstimatedSavings.toFixed(2)),
+      },
+      subOrders: enriched,
     });
   } catch (err) {
     next(err);
@@ -157,6 +262,7 @@ async function createSeedPool(req, res, next) {
     const cutoffAt = new Date(Date.now() + hours * 60 * 60 * 1000);
     const pricing = resolveTierPrice(commodity.retailPrice, commodity.tiers, weight);
     const idempotencyKey = req.idempotencyKey || `seed_${crypto.randomUUID()}`;
+    const projection = calculateSubOrderProjection(commodity.retailPrice, pricing.unitPrice, weight);
 
     const result = await prisma.$transaction(async (tx) => {
       const pool = await tx.orderPool.create({
@@ -192,6 +298,8 @@ async function createSeedPool(req, res, next) {
           kitchenId: kitchen.id,
           idempotencyKey,
           quantityWeight: weight,
+          totalAmount: projection.totalAmount,
+          savingsAmount: projection.savingsAmount,
           status: 'PLEDGED',
         },
       });
@@ -219,8 +327,80 @@ async function createSeedPool(req, res, next) {
   }
 }
 
+async function joinPool(req, res, next) {
+  try {
+    const { poolId } = req.params;
+    const weight = Number(req.body.quantityWeight);
+
+    if (!Number.isFinite(weight) || weight <= 0) {
+      throw new AppError('quantityWeight must be a positive number', 400);
+    }
+
+    const result = await joinOrderPool({
+      poolId,
+      kitchenId: req.user.id,
+      quantityWeight: weight,
+      idempotencyKey: req.idempotencyKey,
+    });
+
+    res.status(result.replayed ? 200 : 201).json({
+      message: result.replayed
+        ? 'Idempotent replay: sub-order already recorded'
+        : result.tierTransition.tierUpgraded
+        ? `Joined pool and unlocked ${result.tierTransition.newTierName}!`
+        : 'Successfully joined wholesale order pool',
+      replayed: result.replayed,
+      pool: result.pool,
+      subOrder: result.subOrder,
+      tierTransition: result.tierTransition,
+    });
+  } catch (err) {
+    // On 409 capacity cap or closed pool, discover the nearest open fallback pool for the same commodity
+    if (
+      err.statusCode === 409 &&
+      err.details?.commodityId &&
+      (err.details.code === 'POOL_CAPACITY_EXCEEDED' || err.details.code === 'POOL_CLOSED')
+    ) {
+      try {
+        const kitchen = await prisma.kitchen.findUnique({
+          where: { id: req.user.id },
+          select: { latitude: true, longitude: true },
+        });
+
+        if (kitchen) {
+          const requestedWeight = Number(req.body.quantityWeight) || 0;
+          const nearbySameCommodity = await findNearbyOpenPools({
+            latitude: kitchen.latitude,
+            longitude: kitchen.longitude,
+            radiusMeters: config.expandedRadiusMeters,
+            commodityId: err.details.commodityId,
+          });
+
+          const viableFallbacks = nearbySameCommodity.filter(
+            (candidate) =>
+              candidate.id !== req.params.poolId &&
+              Number(candidate.maxCapacity) - Number(candidate.currentWeight) >= requestedWeight
+          );
+
+          err.details = {
+            ...err.details,
+            nearestFallbackPool: viableFallbacks[0] || null,
+            suggestedPoolsCount: viableFallbacks.length,
+          };
+        }
+      } catch (_fallbackLookupErr) {
+        // Keep the original 409 error intact if fallback discovery fails
+      }
+    }
+
+    next(err);
+  }
+}
+
 module.exports = {
   getNearbyPools,
+  getMySubOrders,
   getPoolById,
   createSeedPool,
+  joinPool,
 };
