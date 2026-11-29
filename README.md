@@ -10,3 +10,37 @@ Mobile-first wholesale supply chain platform for independent cloud kitchens. Agg
 ## Project Structure
 - `backend/` — REST API, WebSocket hub server, spatial clustering & atomic pooling engine
 - `mobile/` — Expo Android/iOS application for cloud kitchen owners
+
+## Prerequisites
+- Node.js 20+
+- PostgreSQL 15+ with the PostGIS extension
+- Android Studio and an Android SDK/emulator (for Android)
+- Xcode (for iOS, macOS only)
+
+## Backend Setup
+
+```bash
+cd backend
+npm install
+npx prisma generate
+npm run dev
+```
+
+Configure the backend database and environment variables in `backend/.env` before starting the server.
+
+## Mobile Setup
+
+```bash
+cd mobile
+npm install
+npm start
+```
+
+Run the native Android or iOS app with:
+
+```bash
+npm run android
+npm run ios
+```
+
+These commands use `expo run:android` and `expo run:ios`, building native projects on the first run. The Android native project is included in `mobile/android/`; iOS native files are generated locally with Xcode support.
