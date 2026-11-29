@@ -5,6 +5,10 @@ const helmet = require('helmet');
 const morgan = require('morgan');
 const config = require('./config/env');
 const { initPoolSocket } = require('./sockets/poolSocket');
+const {
+  startPoolFinalizerWorker,
+  stopPoolFinalizerWorker,
+} = require('./workers/poolFinalizer.worker');
 const authRoutes = require('./routes/auth.routes');
 const kitchenRoutes = require('./routes/kitchen.routes');
 const catalogRoutes = require('./routes/catalog.routes');
@@ -43,9 +47,13 @@ app.use((err, _req, res, _next) => {
 });
 
 if (require.main === module) {
+  startPoolFinalizerWorker();
   server.listen(config.port, () => {
     console.log(`[CloudPool API + Socket.io] Listening on http://localhost:${config.port}`);
   });
+
+  process.on('SIGINT', stopPoolFinalizerWorker);
+  process.on('SIGTERM', stopPoolFinalizerWorker);
 }
 
 module.exports = { app, server, io };
