@@ -38,7 +38,43 @@ function resolveTierPrice(retailPrice, tiers = [], totalWeight = 0) {
   };
 }
 
+function evaluateTierTransition(retailPrice, tiers = [], previousWeight = 0, nextWeight = 0) {
+  const before = resolveTierPrice(retailPrice, tiers, previousWeight);
+  const after = resolveTierPrice(retailPrice, tiers, nextWeight);
+  const priceDropPerUnit = Number(Math.max(0, before.unitPrice - after.unitPrice).toFixed(2));
+  const tierUpgraded = after.unitPrice < before.unitPrice;
+
+  return {
+    before,
+    after,
+    tierUpgraded,
+    priceDropPerUnit,
+    previousTierName: before.activeTierName,
+    newTierName: after.activeTierName,
+    previousUnitPrice: before.unitPrice,
+    newUnitPrice: after.unitPrice,
+  };
+}
+
+function calculateSubOrderProjection(retailPrice, effectiveUnitPrice, quantityWeight) {
+  const qty = Number(quantityWeight) || 0;
+  const retail = Number(retailPrice) || 0;
+  const unit = Number(effectiveUnitPrice) || retail;
+  const totalAmount = Number((qty * unit).toFixed(2));
+  const retailAmount = Number((qty * retail).toFixed(2));
+  const savingsAmount = Number(Math.max(0, retailAmount - totalAmount).toFixed(2));
+
+  return {
+    effectiveUnitPrice: unit,
+    totalAmount,
+    retailAmount,
+    savingsAmount,
+  };
+}
+
 module.exports = {
   sortTiersAscending,
   resolveTierPrice,
+  evaluateTierTransition,
+  calculateSubOrderProjection,
 };

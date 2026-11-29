@@ -2,12 +2,13 @@ const crypto = require('crypto');
 const prisma = require('../config/prisma');
 const AppError = require('../utils/appError');
 const { haversineMeters, getHubRoomKey } = require('../utils/geo');
+const { evaluateTierTransition, calculateSubOrderProjection } = require('../utils/tierPricing');
 const { isWithinBoundary } = require('./spatial.service');
 
 /**
- * Atomically joins a kitchen's micro-order into an active OrderPool.
- * Acquires a PostgreSQL row-level write lock (SELECT ... FOR UPDATE) on the pool row
- * inside a Prisma interactive transaction to prevent concurrent lost updates or overselling.
+ * Atomically joins a kitchen's micro-order into an active OrderPool under a
+ * PostgreSQL SELECT ... FOR UPDATE row lock and recalculates the unlocked
+ * wholesale discount tier for all participants retroactively.
  */
 async function joinOrderPool(
   { poolId, kitchenId, quantityWeight, idempotencyKey },
@@ -28,14 +29,46 @@ async function joinOrderPool(
       // 1. Deduplicate if this exact idempotency key already created a sub-order
       const existingSubOrder = await tx.subOrder.findUnique({
         where: { idempotencyKey: normalizedKey },
-        include: { pool: true },
+        include: {
+          pool: {
+            include: {
+              commodity: {
+                include: { tiers: { orderBy: { minWeight: 'asc' } } },
+              },
+            },
+          },
+        },
       });
 
       if (existingSubOrder) {
+        const pool = existingSubOrder.pool;
+        const transition = evaluateTierTransition(
+          pool.commodity.retailPrice,
+          pool.commodity.tiers,
+          pool.currentWeight,
+          pool.currentWeight
+        );
         return {
           replayed: true,
           subOrder: existingSubOrder,
-          pool: existingSubOrder.pool,
+          pool: {
+            ...pool,
+            hubRoomKey: getHubRoomKey(pool.centerLatitude, pool.centerLongitude),
+            moqReached: Number(pool.currentWeight) >= Number(pool.moqWeight),
+            fillPercent: Math.min(
+              100,
+              Math.round((Number(pool.currentWeight) / Math.max(Number(pool.moqWeight), 1)) * 100)
+            ),
+            pricing: transition.after,
+          },
+          tierTransition: {
+            tierUpgraded: false,
+            previousTierName: transition.before.activeTierName,
+            newTierName: transition.after.activeTierName,
+            previousUnitPrice: transition.before.unitPrice,
+            newUnitPrice: transition.after.unitPrice,
+            priceDropPerUnit: 0,
+          },
         };
       }
 
@@ -77,20 +110,31 @@ async function joinOrderPool(
         });
       }
 
-      // 3. Validate kitchen eligibility and delivery cluster radius
-      const kitchen = await tx.kitchen.findUnique({
-        where: { id: kitchenId },
-        select: {
-          id: true,
-          name: true,
-          locality: true,
-          latitude: true,
-          longitude: true,
-        },
-      });
+      // 3. Load kitchen and commodity discount tiers inside the transaction
+      const [kitchen, commodity] = await Promise.all([
+        tx.kitchen.findUnique({
+          where: { id: kitchenId },
+          select: {
+            id: true,
+            name: true,
+            locality: true,
+            latitude: true,
+            longitude: true,
+          },
+        }),
+        tx.commodity.findUnique({
+          where: { id: lockedPool.commodityId },
+          include: {
+            tiers: { orderBy: { minWeight: 'asc' } },
+          },
+        }),
+      ]);
 
       if (!kitchen) {
         throw new AppError('Kitchen profile not found', 404);
+      }
+      if (!commodity) {
+        throw new AppError('Associated commodity not found', 404);
       }
 
       const distanceMeters = haversineMeters(
@@ -122,7 +166,7 @@ async function joinOrderPool(
 
       if (previousWeight + weight > maxCapacity) {
         throw new AppError(
-          `Pool capacity exceeded. Only ${remainingCapacity} units remaining.`,
+          `Pool capacity exceeded. Only ${remainingCapacity} ${commodity.unit} remaining.`,
           409,
           {
             code: 'POOL_CAPACITY_EXCEEDED',
@@ -137,13 +181,29 @@ async function joinOrderPool(
 
       const nextWeight = Number((previousWeight + weight).toFixed(2));
 
-      // 5. Atomically insert sub-order and increment pool weight
+      // 5. Recalculate wholesale discount tier across the new aggregated pool weight
+      const transition = evaluateTierTransition(
+        commodity.retailPrice,
+        commodity.tiers,
+        previousWeight,
+        nextWeight
+      );
+
+      const projection = calculateSubOrderProjection(
+        commodity.retailPrice,
+        transition.newUnitPrice,
+        weight
+      );
+
+      // 6. Insert sub-order and atomically update pool weight + unlocked unit price
       const subOrder = await tx.subOrder.create({
         data: {
           poolId: lockedPool.id,
           kitchenId: kitchen.id,
           idempotencyKey: normalizedKey,
           quantityWeight: weight,
+          totalAmount: projection.totalAmount,
+          savingsAmount: projection.savingsAmount,
           status: 'PLEDGED',
         },
       });
@@ -152,6 +212,7 @@ async function joinOrderPool(
         where: { id: lockedPool.id },
         data: {
           currentWeight: nextWeight,
+          currentUnitPrice: transition.newUnitPrice,
         },
         include: {
           commodity: {
@@ -185,6 +246,15 @@ async function joinOrderPool(
             100,
             Math.round((nextWeight / Math.max(Number(updatedPool.moqWeight), 1)) * 100)
           ),
+          pricing: transition.after,
+        },
+        tierTransition: {
+          tierUpgraded: transition.tierUpgraded,
+          previousTierName: transition.previousTierName,
+          newTierName: transition.newTierName,
+          previousUnitPrice: transition.previousUnitPrice,
+          newUnitPrice: transition.newUnitPrice,
+          priceDropPerUnit: transition.priceDropPerUnit,
         },
       };
     },
