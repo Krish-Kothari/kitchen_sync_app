@@ -35,6 +35,12 @@
         }
       ],
       "expo-asset"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "0ae5f4fc-3381-4640-845b-46b0d89bae26"
+      }
+    },
+    "owner": "krishkothari1111"
   }
 }

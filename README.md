@@ -91,6 +91,14 @@ These commands use `expo run:android` and `expo run:ios`, building native projec
 
 For a mobile build that uses the deployed API, set `EXPO_PUBLIC_API_URL` to `https://kitchen-sync-app.vercel.app/api` in the build environment. A local `mobile/.env` can hold this value for local Expo runs; it is ignored by Git. Omit it or use a local backend URL when developing against a local server.
 
+To build an installable Android APK with EAS, run this from `mobile/`:
+
+```bash
+npx eas-cli@latest build --platform android --profile preview
+```
+
+The `preview` profile in `mobile/eas.json` creates an internal-distribution APK and sets the deployed API URL. Download the completed build from the EAS build page or with `npx eas-cli@latest build:download --build-id <build-id>`.
+
 For Android emulator development, forward the backend port after starting the emulator:
 
 ```bash
